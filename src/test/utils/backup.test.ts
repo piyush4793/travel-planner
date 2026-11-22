@@ -20,6 +20,7 @@ import {
 } from "@/utils/backup.ts";
 import { LS_KEYS } from "@/core/lsKeys.ts";
 import type { Country } from "@/core/types.ts";
+import { tripStructure } from "@/core/utils/tripRefinement";
 
 function createFile(content: string, name = "test.json"): File {
   return new File([content], name, { type: "application/json" });
@@ -71,6 +72,27 @@ describe("backup import/export helpers — P0", () => {
     vi.useRealTimers();
   });
 
+  it("backs up and restores validated custom versions and their active selection, but not a pending handoff", async () => {
+    const stops = [{ name: "Norway", plan: { duration: "1 day", days: [{ label: "Day 1 — Oslo", activities: ["Tram to the park"] }], costPerPerson: "₹20K", note: "" } }];
+    const store = { schemaVersion: 1, routes: [{ routeKey: "route", activeId: "v1", versions: [{ id: "v1", name: "Car-free", createdAt: "2026-11-22T00:00:00.000Z", updatedAt: "2026-11-22T00:00:00.000Z", structure: tripStructure(stops), stops }] }] };
+    localStorage.setItem(LS_KEYS.TRIP_VERSIONS, JSON.stringify(store));
+    localStorage.setItem(LS_KEYS.REFINEMENT_DRAFT, JSON.stringify({ question: "Temporary draft" }));
+    const picker = installSavePicker();
+    await exportFullBackup();
+    const exported = JSON.parse(await readBlobAsText(picker.blobs[0]));
+    expect(exported.data[LS_KEYS.TRIP_VERSIONS]).toEqual(store);
+    expect(exported.data[LS_KEYS.REFINEMENT_DRAFT]).toBeUndefined();
+    localStorage.clear();
+    const preview = await parseBackupFile(createFile(JSON.stringify(exported)));
+    expect(preview.ok && preview.customTripCount).toBe(1);
+    const restored = await importFullBackup(createFile(JSON.stringify(exported)));
+    expect(restored.ok).toBe(true);
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.TRIP_VERSIONS) ?? "{}")).toEqual(store);
+    const invalid = { ...exported, data: { [LS_KEYS.TRIP_VERSIONS]: { schemaVersion: 99, routes: [] } } };
+    await importFullBackup(createFile(JSON.stringify(invalid)));
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.TRIP_VERSIONS) ?? "{}")).toEqual(store);
+  });
+
   it("restores localStorage data from a valid full backup file", async () => {
     const backup = {
       version: 1,
@@ -103,7 +125,7 @@ describe("backup import/export helpers — P0", () => {
     });
   });
 
-  it("previews a valid backup file with country, trip, and AI-plan counts", async () => {
+  it("previews supported fields from an old backup without counting retired plans", async () => {
     const backup = {
       version: 1,
       exportedAt: "2026-06-15T00:00:00.000Z",
@@ -111,7 +133,7 @@ describe("backup import/export helpers — P0", () => {
         [LS_KEYS.MY_LIST]: ["Japan", "Vietnam", "Peru"],
         [LS_KEYS.CUSTOMS]: [{ name: "Brazil" }],
         [LS_KEYS.SAVED_TRIPS]: [{ id: "t1", name: "Japan", stops: [] }],
-        [LS_KEYS.AI_PLANS]: { Japan: [{ id: "a" }, { id: "b" }], Peru: [{ id: "c" }] },
+        tp_ai_plans: { Japan: [{ id: "a" }, { id: "b" }], Peru: [{ id: "c" }] },
       },
     };
 
@@ -121,8 +143,8 @@ describe("backup import/export helpers — P0", () => {
     if (!preview.ok) return;
     expect(preview.countryCount).toBe(3);
     expect(preview.tripCount).toBe(1);
-    expect(preview.aiPlanCount).toBe(3);
-    expect(preview.totalKeys).toBe(4);
+    expect(preview.customTripCount).toBe(0);
+    expect(preview.totalKeys).toBe(3);
     expect(preview.exportedAt).toBe("2026-06-15T00:00:00.000Z");
   });
 
@@ -133,6 +155,38 @@ describe("backup import/export helpers — P0", () => {
     const future = await parseBackupFile(createFile(JSON.stringify({ version: 999, data: {} }), "b.json"));
     expect(future.ok).toBe(false);
     if (!future.ok) expect(future.msg).toMatch(/Unsupported backup version/);
+  });
+
+  it("previews and restores supported fields from the complete original 11-key format", async () => {
+    const data = {
+      tp_my_list: ["Japan", "Vietnam"],
+      tp_customs: [{ name: "Brazil" }],
+      tp_deleted: ["Peru"],
+      tp_home_country: "India",
+      tp_features: { llmPlanning: true, pdfExport: false },
+      tp_visited: ["Japan"],
+      tp_favorites: ["Vietnam"],
+      tp_trip_customs: [],
+      tp_trip_deleted: [],
+      tp_llm_provider: "gemini",
+      tp_ai_plans: { Japan: [{}] },
+    };
+    const preview = await parseBackupFile(createFile(JSON.stringify({
+      version: 1, exportedAt: "2026-06-15T00:00:00.000Z", data,
+    }), "original-backup.json"));
+    expect(preview.ok).toBe(true);
+    if (!preview.ok) return;
+    expect(preview.totalKeys).toBe(5);
+    expect(preview.countryCount).toBe(2);
+    expect(applyBackup(preview.raw).msg).toMatch(/Restored 5 items/);
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.MY_LIST)!)).toEqual(data.tp_my_list);
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.CUSTOMS)!)).toEqual(data.tp_customs);
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.DELETED)!)).toEqual(data.tp_deleted);
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.HOME_COUNTRY)!)).toBe("India");
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.FEATURES)!)).toEqual({ pdfExport: false });
+    for (const key of ["tp_visited", "tp_favorites", "tp_trip_customs", "tp_trip_deleted", "tp_llm_provider", "tp_ai_plans"]) {
+      expect(localStorage.getItem(key)).toBeNull();
+    }
   });
 
   it("rejects a backup preview with too many unknown keys or invalid JSON", async () => {
@@ -158,6 +212,27 @@ describe("backup import/export helpers — P0", () => {
     const bad = applyBackup({ version: 999, exportedAt: "", data: {} } as never);
     expect(bad.ok).toBe(false);
     expect(bad.msg).toMatch(/Unsupported backup version/);
+  });
+
+  it("restores supported old-backup fields without reviving or deleting retired data", () => {
+    localStorage.setItem("tp_llm_keys", "retired-local-only-fixture");
+    localStorage.setItem("tp_ai_plans", "inert-existing-plan-fixture");
+    const result = applyBackup({
+      version: 1, exportedAt: "",
+      data: {
+        [LS_KEYS.MY_LIST]: ["Japan"],
+        [LS_KEYS.FEATURES]: { llmPlanning: true, tripRefinement: false, pdfExport: "false" },
+        tp_ai_plans: { Japan: [{}] },
+        tp_llm_keys: { retired: "do-not-import-fixture" },
+        tp_llm_provider: "gemini",
+      },
+    });
+    expect(result.ok).toBe(true);
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.MY_LIST)!)).toEqual(["Japan"]);
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.FEATURES)!)).toEqual({ tripRefinement: false });
+    expect(localStorage.getItem("tp_llm_keys")).toBe("retired-local-only-fixture");
+    expect(localStorage.getItem("tp_ai_plans")).toBe("inert-existing-plan-fixture");
+    expect(localStorage.getItem("tp_llm_provider")).toBeNull();
   });
 
   it("skips malformed keys on apply so corrupt data can't poison storage", () => {
@@ -187,13 +262,13 @@ describe("backup import/export helpers — P0", () => {
       exportedAt: "2026-06-15T00:00:00.000Z",
       data: {
         [LS_KEYS.MY_LIST]: ["Japan"],
-        [LS_KEYS.AI_PLANS]: "corrupt-string",          // invalid — must be a record of arrays
+        [LS_KEYS.SAVED_TRIPS]: "corrupt-string",
       },
     };
     const result = await importFullBackup(createFile(JSON.stringify(backup), "backup.json"));
     expect(result.ok).toBe(true);
     expect(result.msg).toMatch(/Restored 1 items \(1 skipped — invalid format\)/);
-    expect(localStorage.getItem(LS_KEYS.AI_PLANS)).toBeNull();
+    expect(localStorage.getItem(LS_KEYS.SAVED_TRIPS)).toBeNull();
   });
 
   it("gets and sets backup frequency with a monthly default", () => {
@@ -362,7 +437,10 @@ describe("backup import/export helpers — P0", () => {
     localStorage.setItem(LS_KEYS.MY_LIST, JSON.stringify(["Japan"]));
     localStorage.setItem(LS_KEYS.CUSTOMS, JSON.stringify([{ name: "Japan" }]));
     localStorage.setItem(LS_KEYS.BUDGET_BASIS, JSON.stringify("family4"));
-    localStorage.setItem(LS_KEYS.LLM_KEYS, JSON.stringify({ openai: "secret" }));
+    localStorage.setItem("tp_llm_keys", JSON.stringify({ retired: "local-only-fixture" }));
+    localStorage.setItem("tp_ai_plans", JSON.stringify({ Japan: [{}] }));
+    localStorage.setItem("tp_llm_provider", JSON.stringify("gemini"));
+    localStorage.setItem(LS_KEYS.FEATURES, JSON.stringify({ llmPlanning: true, tripRefinement: false }));
 
     const country: Country = {
       name: "Japan",
@@ -388,7 +466,10 @@ describe("backup import/export helpers — P0", () => {
     expect(backupJson.data[LS_KEYS.MY_LIST]).toEqual(["Japan"]);
     expect(backupJson.data[LS_KEYS.CUSTOMS]).toEqual([{ name: "Japan" }]);
     expect(backupJson.data[LS_KEYS.BUDGET_BASIS]).toBe("family4");
-    expect(backupJson.data[LS_KEYS.LLM_KEYS]).toBeUndefined();
+    expect(backupJson.data.tp_llm_keys).toBeUndefined();
+    expect(backupJson.data.tp_ai_plans).toBeUndefined();
+    expect(backupJson.data.tp_llm_provider).toBeUndefined();
+    expect(backupJson.data[LS_KEYS.FEATURES]).toEqual({ tripRefinement: false });
 
     const csvText = await readBlobAsText(picker.blobs[1]);
     expect(csvText).toContain("name,region,lat,lng");

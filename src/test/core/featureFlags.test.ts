@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { getFeatureFlags, isEnabled, isPaidTier, setFeatureFlag } from "@/core/featureFlags.ts";
 
 describe("featureFlags — P0", () => {
@@ -9,7 +9,7 @@ describe("featureFlags — P0", () => {
   it("returns default flags when nothing is stored", () => {
     const flags = getFeatureFlags();
     expect(flags).toHaveProperty("searchableHomeCountry");
-    expect(flags).toHaveProperty("llmPlanning");
+    expect(flags).toHaveProperty("tripRefinement");
     expect(flags).toHaveProperty("pdfExport");
     expect(flags).toHaveProperty("paidFeatures");
     expect(flags).toHaveProperty("multiCountryPlanning");
@@ -21,8 +21,8 @@ describe("featureFlags — P0", () => {
     expect(isEnabled("multiCountryPlanning")).toBe(false);
   });
 
-  it("isEnabled returns true for paid flags by default (paidFeatures enabled)", () => {
-    expect(isEnabled("llmPlanning")).toBe(true);
+  it("enables keyless refinement by default", () => {
+    expect(isEnabled("tripRefinement")).toBe(true);
     expect(isEnabled("pdfExport")).toBe(true);
   });
 
@@ -37,7 +37,25 @@ describe("featureFlags — P0", () => {
   it("stored overrides merge with defaults", () => {
     localStorage.setItem("tp_features", JSON.stringify({ searchableHomeCountry: true }));
     const flags = getFeatureFlags();
-    expect(flags.llmPlanning).toBeDefined();
+    expect(flags.tripRefinement).toBe(true);
+  });
+
+  it("ignores retired and malformed overrides without losing valid gates", async () => {
+    vi.resetModules();
+    localStorage.setItem("tp_features", JSON.stringify({ llmPlanning: true, tripRefinement: false, pdfExport: "false" }));
+    const flags = await import("@/core/featureFlags.ts");
+    expect(flags.isEnabled("tripRefinement")).toBe(false);
+    expect(flags.isEnabled("pdfExport")).toBe(true);
+    expect(flags.getFeatureFlags()).not.toHaveProperty("llmPlanning");
+    flags.setFeatureFlag("tripRefinement", true);
+    expect(JSON.parse(localStorage.getItem("tp_features")!)).not.toHaveProperty("llmPlanning");
+  });
+
+  it.each([null, "not-an-object"] )("uses defaults for malformed stored flags: %s", async (stored) => {
+    vi.resetModules();
+    localStorage.setItem("tp_features", JSON.stringify(stored));
+    const { isEnabled } = await import("@/core/featureFlags.ts");
+    expect(isEnabled("tripRefinement")).toBe(true);
   });
 
   describe("paid tier gating", () => {
@@ -45,20 +63,22 @@ describe("featureFlags — P0", () => {
       expect(isPaidTier()).toBe(true);
     });
 
-    it("llmPlanning is enabled by default (paidFeatures=true)", () => {
-      expect(isEnabled("llmPlanning")).toBe(true);
-    });
-
-    it("llmPlanning is enabled when paidFeatures=true", () => {
-      setFeatureFlag("paidFeatures", true);
-      setFeatureFlag("llmPlanning", true);
-      expect(isEnabled("llmPlanning")).toBe(true);
-    });
-
-    it("llmPlanning is disabled when paidFeatures=false even if flag is true", () => {
+    it("tripRefinement is available by default and respects its premium capability boundary", () => {
+      expect(isEnabled("tripRefinement")).toBe(true);
       setFeatureFlag("paidFeatures", false);
-      setFeatureFlag("llmPlanning", true);
-      expect(isEnabled("llmPlanning")).toBe(false);
+      expect(isEnabled("tripRefinement")).toBe(false);
+    });
+
+    it("pdfExport is enabled when paidFeatures=true", () => {
+      setFeatureFlag("paidFeatures", true);
+      setFeatureFlag("pdfExport", true);
+      expect(isEnabled("pdfExport")).toBe(true);
+    });
+
+    it("pdfExport is disabled when paidFeatures=false even if flag is true", () => {
+      setFeatureFlag("paidFeatures", false);
+      setFeatureFlag("pdfExport", true);
+      expect(isEnabled("pdfExport")).toBe(false);
     });
 
     it("free features are unaffected by paidFeatures", () => {

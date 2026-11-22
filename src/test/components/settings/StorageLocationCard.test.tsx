@@ -33,7 +33,7 @@ vi.mock("@/utils/backup.ts", () => ({
   restoreFromTarget: mocks.restoreFromTarget,
 }));
 
-import StorageLocationCard from "@/components/ai/settings/StorageLocationCard.tsx";
+import StorageLocationCard from "@/components/settings/StorageLocationCard.tsx";
 
 describe("StorageLocationCard", () => {
   beforeEach(() => {

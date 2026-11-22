@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import type { Country } from "@/core/types";
 import type { TripScope } from "@/core/trip/destinationSource";
 import PlanWorkspaceShell, { type RailDef, type WorkspaceNav } from "../shell/PlanWorkspaceShell";
@@ -19,7 +19,6 @@ type Props = {
   scope?: TripScope;
   /** Scope-aware flag resolver (domestic stops read the home-country flag). */
   flagFor?: (name: string) => string;
-  onPlanWithAi?: () => void;
   /** Primary destination notes (trip scratchpad in the rail). */
   notes: string;
   onSaveNotes?: (notes: string) => void;
@@ -27,6 +26,10 @@ type Props = {
   nav?: WorkspaceNav;
   /** Play the composed route as a cinematic fly-through (single + multi). */
   onStartCinematic?: (route: CinematicRoute) => void;
+  versionBar?: ReactNode;
+  customVersion?: boolean;
+  onRefineDay?: (day: number) => void;
+  onRefineTrip?: () => void;
 };
 
 /**
@@ -50,11 +53,14 @@ function TripReviewWorkspaceInner({
   homeCountry,
   scope = "international",
   flagFor = getCountryFlag,
-  onPlanWithAi,
   notes,
   onSaveNotes,
   nav,
   onStartCinematic,
+  versionBar,
+  customVersion,
+  onRefineDay,
+  onRefineTrip,
 }: Props) {
   const {
     orderedSegments,
@@ -84,23 +90,28 @@ function TripReviewWorkspaceInner({
       plan={orderedComposed}
       homeCountry={homeCountry}
       routeStops={routeStops}
-      onPlanWithAi={onPlanWithAi}
+      onRefineTrip={onRefineTrip}
       canCinematic={canCinematic}
       onCinematic={canCinematic ? () => onStartCinematic?.(cinematicRoute) : undefined}
     />
   );
 
   const center = (
-    <TripReviewCanvas
-      segments={orderedSegments}
-      anchorName={anchorName}
-      onSetAnchor={setAnchor}
-      onReorder={reorderStop}
-      onAutoArrange={autoArrange}
-      canAutoArrange={canAutoArrange}
-      toolbar={toolbar}
-      flagFor={flagFor}
-    />
+    <div data-trip-review-workspace role="region" tabIndex={-1} aria-label="Trip itinerary" className="focus-ring-emerald flex h-full min-h-0 flex-col">
+      <TripReviewCanvas
+        versionControls={versionBar}
+        segments={orderedSegments}
+        anchorName={anchorName}
+        onSetAnchor={setAnchor}
+        onReorder={reorderStop}
+        onAutoArrange={autoArrange}
+        canAutoArrange={canAutoArrange}
+        toolbar={toolbar}
+        flagFor={flagFor}
+        readOnly={customVersion}
+        onRefineDay={onRefineDay}
+      />
+    </div>
   );
 
   const context: RailDef = {

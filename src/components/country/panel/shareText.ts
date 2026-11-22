@@ -3,7 +3,7 @@ import type { TripPlan } from "../../../core/utils/tripPlans";
 import { extractPlanCities, planCostBasisIcon } from "../../../core/utils/tripPlans";
 
 /** Build the shareable text summary — includes the itinerary when a plan exists. */
-export function buildShareText(country: Country, homeCountry: string, plan?: TripPlan | null): string {
+export function buildShareText(country: Country, homeCountry: string, plan?: TripPlan | null, includeActivities = false): string {
   const lines: string[] = [`✈️ ${country.name}`, `From: ${homeCountry}`];
 
   if (plan) {
@@ -32,7 +32,12 @@ export function buildShareText(country: Country, homeCountry: string, plan?: Tri
     lines.push("", "Day-by-day:");
     for (const day of plan.days) {
       lines.push(day.theme ? `${day.label}: ${day.theme}` : day.label);
+      if (includeActivities) {
+        lines.push(...day.activities.map((activity) => `- ${activity}`));
+        if (day.planNote) lines.push(day.planNote);
+      }
     }
+    if (includeActivities && plan.warning) lines.push(plan.warning);
   }
 
   if (country.notes) {

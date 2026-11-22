@@ -139,6 +139,8 @@ interface ItineraryViewProps {
   rule?: CountryRule | null;
   /** Country name — qualifies the intercity search links (e.g. "Bergen, Norway"). */
   country?: string;
+  customVersion?: boolean;
+  onRefineDay?: (day: number) => void;
 }
 
 /**
@@ -147,7 +149,7 @@ interface ItineraryViewProps {
  * parsed practical notes. Contains no modal chrome (header/close/warnings) so it
  * can be embedded in the modal's scroll body or the guided Plan tab's preview.
  */
-export default function ItineraryView({ plan, rule, country }: ItineraryViewProps) {
+export default function ItineraryView({ plan, rule, country, customVersion, onRefineDay }: ItineraryViewProps) {
   const groups = useMemo(() => groupDays(plan.days, rule), [plan.days, rule]);
   const t = ITIN_THEME;
 
@@ -177,7 +179,7 @@ export default function ItineraryView({ plan, rule, country }: ItineraryViewProp
           {/* Day cards */}
           <div className="px-4 md:px-6 pb-2 space-y-3">
             {group.days.map((day, di) => (
-              <DayCard key={di} day={day} city={group.name} rule={rule} t={t} />
+              <DayCard key={di} day={day} city={group.name} rule={customVersion ? undefined : rule} t={t} onRefine={onRefineDay ? () => onRefineDay(plan.days.indexOf(day) + 1) : undefined} />
             ))}
           </div>
         </div>
@@ -360,7 +362,7 @@ function PracticalNotes({ note, t }: { note: string; t: ItinTheme }) {
 
 // ─── Day card ─────────────────────────────────────────────────────────────────
 
-function DayCard({ day, city, rule, t }: { day: DayEntry; city: string; rule?: CountryRule | null; t: ItinTheme }) {
+function DayCard({ day, city, rule, t, onRefine }: { day: DayEntry; city: string; rule?: CountryRule | null; t: ItinTheme; onRefine?: () => void }) {
   const [expanded, setExpanded] = useState(true);
 
   const cityRule = rule?.cities[city];
@@ -412,6 +414,7 @@ function DayCard({ day, city, rule, t }: { day: DayEntry; city: string; rule?: C
           </div>
         )}
         {day.pace && <PaceBadge pace={day.pace} />}
+        {onRefine && <button type="button" onClick={onRefine} aria-label={`Ask AI about ${day.label}`} aria-haspopup="dialog" className="focus-ring min-h-[44px] shrink-0 rounded-lg px-2 text-[10px] font-semibold text-brand-800 transition-colors hover:bg-brand-100"><span aria-hidden="true">✦ </span>Ask AI</button>}
       </div>
 
       <div className={`grid motion-safe:transition-[grid-template-rows] motion-safe:duration-200 ease-out ${expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>

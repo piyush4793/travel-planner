@@ -11,7 +11,7 @@ const { getFeatureFlagsMock, setFeatureFlagMock } = vi.hoisted(() => ({
 vi.mock("@/core/featureFlags.ts", () => ({
   getFeatureFlags: getFeatureFlagsMock,
   setFeatureFlag: setFeatureFlagMock,
-  PAID_FLAGS: new Set(["llmPlanning", "pdfExport"]),
+  PAID_FLAGS: new Set(["tripRefinement", "pdfExport"]),
 }));
 
 describe("DevFlagPanel", () => {
@@ -19,7 +19,7 @@ describe("DevFlagPanel", () => {
     vi.clearAllMocks();
     getFeatureFlagsMock.mockReturnValue({
       paidFeatures: true,
-      llmPlanning: true,
+      tripRefinement: true,
       pdfExport: true,
       searchableHomeCountry: false,
       multiCountryPlanning: true,

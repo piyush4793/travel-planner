@@ -40,18 +40,18 @@ describe("ItineraryToolbar", () => {
     expect(screen.queryByRole("button", { name: "Export this itinerary as a PDF" })).not.toBeInTheDocument();
   });
 
-  it("shows the AI plan action only when a handler is supplied", () => {
-    const onPlanWithAi = vi.fn();
-    const { rerender } = render(<ItineraryToolbar country={country} plan={plan} homeCountry="India" />);
-    expect(screen.queryByRole("button", { name: /Plan this trip with your own AI/ })).not.toBeInTheDocument();
-    rerender(<ItineraryToolbar country={country} plan={plan} homeCountry="India" onPlanWithAi={onPlanWithAi} />);
-    fireEvent.click(screen.getByRole("button", { name: /Plan this trip with your own AI/ }));
-    expect(onPlanWithAi).toHaveBeenCalled();
-  });
-
   it("renders nothing when no action is available", () => {
     setFeatureFlag("pdfExport", false);
     const { container } = render(<ItineraryToolbar country={country} plan={plan} homeCountry="India" />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("offers whole-trip Ask AI as a tool", () => {
+    setFeatureFlag("pdfExport", false);
+    const onRefineTrip = vi.fn();
+    render(<ItineraryToolbar country={country} plan={plan} homeCountry="India" onRefineTrip={onRefineTrip} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ask AI about the whole trip" }));
+    expect(onRefineTrip).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: /own AI provider/ })).not.toBeInTheDocument();
   });
 });

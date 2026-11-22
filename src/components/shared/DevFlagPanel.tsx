@@ -13,7 +13,7 @@ type FlagMeta = { label: string; description: string };
 
 const FLAG_META: Record<keyof FeatureFlags, FlagMeta> = {
   paidFeatures:          { label: "Paid Features", description: "Master gate — unlocks all premium features" },
-  llmPlanning:           { label: "AI Trip Planning", description: "Chat, itinerary generation, save plans" },
+  tripRefinement:        { label: "Keyless Trip Refinement", description: "Google web handoff and up to four custom trip versions; no API keys" },
   pdfExport:             { label: "PDF Export", description: "Export itineraries as PDF from country panel" },
   searchableHomeCountry: { label: "Searchable Home Country", description: "Dropdown with all 197 countries" },
   multiCountryPlanning:  { label: "Multi-Country Planning", description: "Select multiple countries on the Plan page to build one multi-country trip" },

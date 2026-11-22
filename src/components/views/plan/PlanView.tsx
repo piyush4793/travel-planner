@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { RefObject } from "react";
 import type maplibregl from "maplibre-gl";
 import type { Country } from "../../../core/types";
-import { type BudgetBasis, BUDGET_BASIS_META } from "../../../core/utils/budget";
+import type { BudgetBasis } from "../../../core/utils/budget";
 import { cityExperienceOptions } from "../../../core/utils/cityExperiences";
 import { type TripSegment, extractPlanCities, planCostBasisIcon, planCostBasisLabel } from "../../../core/utils/tripPlans";
 import { usePlanBuilder } from "../../../hooks/usePlanBuilder";
@@ -17,6 +17,7 @@ import { usePlanAutoSave } from "./save/usePlanAutoSave";
 import PlanCountrySwitcher from "./shell/PlanCountrySwitcher";
 import TripReviewWorkspace from "./review/TripReviewWorkspace";
 import { useReviewRoute } from "./review/useReviewRoute";
+import { useTripRefinement } from "./review/useTripRefinement";
 import PlanShareButton from "./save/PlanShareButton";
 import PlanBasicsStep from "./steps/PlanBasicsStep";
 import PlanPlacesStep, { type PlacesUnit, includedCount } from "./steps/PlanPlacesStep";
@@ -34,7 +35,6 @@ import { useTripExperiences } from "../../../hooks/useTripExperiences";
 import { useTripRules } from "../../../hooks/useTripRules";
 import { useTripPlanner, type TripPlannerSeed } from "../../../hooks/useTripPlanner";
 import { usePlanCinematic } from "./usePlanCinematic";
-import type { AiPlanRequest, AiPlanStop } from "../../../core/utils/ai/llmPrompts";
 
 const ItineraryCinematic = lazy(() => import("../../country/ItineraryCinematic"));
 
@@ -61,12 +61,10 @@ type Props = {
   isTripFavorite?: (routeName: string) => boolean;
   /** Toggle the saved trip's favourite by route signature (acts on the trip). */
   onToggleTripFavorite?: (routeName: string) => void;
-  onPlanWithAi?: (request: AiPlanRequest) => void;
   /** Record destinations as "recently planned" (implicit My List) when they
    *  enter the funnel. Pre-bound in App to the country store. */
   onRecordPlanned?: (names: string[]) => void;
   onUpdateNotes?: (name: string, notes: string) => void;
-  aiPlanCountFor?: (name: string) => number;
   /** Open a saved route in the wizard (jumps to Review) and rehydrate each stop's
    *  snapshot cities + length. Bump `nonce` to re-open. */
   openTrip?: OpenTripRequest | null;
@@ -99,7 +97,7 @@ const STEP_META: Record<StepKey, StepMeta> = {
  * is inferred behind the scenes and tunable on Review; cities are a result you
  * edit, never a filter that fights vibe.
  */
-export default function PlanView({ countries, savedTrips, budgetBasis, setBudgetBasis, homeCountry, onSaveTrip, isTripFavorite, onToggleTripFavorite, onPlanWithAi, onRecordPlanned, onUpdateNotes, aiPlanCountFor, openTrip, startNewNonce, matchSavedTrip, mainMapRef, onCinematicChange }: Props) {
+export default function PlanView({ countries, savedTrips, budgetBasis, setBudgetBasis, homeCountry, onSaveTrip, isTripFavorite, onToggleTripFavorite, onRecordPlanned, onUpdateNotes, openTrip, startNewNonce, matchSavedTrip, mainMapRef, onCinematicChange }: Props) {
   // Rehydrate a saved draft once so a refresh resumes where the user left off.
   const draft0 = useRef(loadPlanDraft()).current;
   const multiCountry = isEnabled("multiCountryPlanning");
@@ -349,7 +347,7 @@ export default function PlanView({ countries, savedTrips, budgetBasis, setBudget
   // The order-aware composed route — the single source of truth for the Review
   // canvas AND the header Share, so a reordered route shares exactly what's on
   // screen. Runs on every step (safe at empty/no-plan), obeying hook rules.
-  const route = useReviewRoute({
+  const baseRoute = useReviewRoute({
     builder,
     unitPlans: tripPlanner.unitPlans,
     secondaryCountries,
@@ -357,31 +355,10 @@ export default function PlanView({ countries, savedTrips, budgetBasis, setBudget
     homeCountry,
     canStartCinematic: !!mainMapRef,
   });
-
-
-  // The composed route handed to the AI planner — the SAME order-aware model the
-  // Route Canvas/Share/PDF read, so the AI plans exactly what's on screen. Built
-  // lazily on click; scope-agnostic via the active DestinationSource's unit nouns.
-  const buildAiRequest = useCallback((): AiPlanRequest => {
-    const stops: AiPlanStop[] = route.orderedSegments.map((s) => ({
-      name: s.name,
-      days: s.plan.days.length,
-      cities: extractPlanCities(s.plan.days),
-      experiences: s.selectedExperiences ?? [],
-      budget: s.plan.costPerPerson,
-      bestMonths: s.country?.bestMonths,
-    }));
-    return {
-      signature: route.signature,
-      stops,
-      totalDays: route.orderedComposed.days.length,
-      cost: route.orderedComposed.costPerPerson,
-      homeCountry,
-      travelersLabel: BUDGET_BASIS_META[budgetBasis].label,
-      unitNoun: source.unitNoun,
-      unitNounPlural: source.unitNounPlural,
-    };
-  }, [route.orderedSegments, route.signature, route.orderedComposed, homeCountry, budgetBasis, source]);
+  const refinement = useTripRefinement({
+    baseRoute, homeCountry, basis: budgetBasis, scope, enabled: isEnabled("tripRefinement"),
+  });
+  const route = refinement.activeRoute;
 
   const anyUnitHasCities = placesUnits.some((u) => u.orderedCities.length > 0);
 
@@ -479,7 +456,6 @@ export default function PlanView({ countries, savedTrips, budgetBasis, setBudget
   // Country-bound feature actions shared by the header, right rail, and pane.
   const activeName = displayCountry?.name ?? picked.name;
   const planActions: PlanActions = {
-    aiPlanCount: aiPlanCountFor?.(route.ready ? route.signature : activeName) ?? 0,
     notes: displayCountry?.notes ?? "",
     onSaveNotes: onUpdateNotes ? (notes: string) => onUpdateNotes(activeName, notes) : undefined,
   };
@@ -487,7 +463,7 @@ export default function PlanView({ countries, savedTrips, budgetBasis, setBudget
   // Progressive header stats — the composed plan across every stop (single-stop
   // returns the primary unchanged). Basics shows a forming estimate; Places and
   // Review are live. Hidden until an itinerary exists so the strip never lies.
-  const statsPlan = composedTripPlan ?? plan;
+  const statsPlan = refinement.active ? route.orderedComposed : composedTripPlan ?? plan;
   const headerStats = statsPlan
     ? buildHeaderStats(
         statsPlan,
@@ -516,7 +492,7 @@ export default function PlanView({ countries, savedTrips, budgetBasis, setBudget
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-surface-3">
       <PlanTripHeader
-        selection={selection}
+        selection={isReview && refinement.active ? route.orderedCountries : selection}
         routeStopLimit={HEADER_ROUTE_STOPS}
         flagFor={flagFor}
         scope={scope}
@@ -533,10 +509,11 @@ export default function PlanView({ countries, savedTrips, budgetBasis, setBudget
         shareSlot={
           isReview && displayCountry && route.ready ? (
             <PlanShareButton
-              country={displayCountry}
+              country={refinement.active ? route.orderedCountries[0] ?? displayCountry : displayCountry}
               homeCountry={homeCountry}
               plan={route.orderedComposed}
               routeStops={route.routeStops}
+              includeActivities={!!refinement.active}
             />
           ) : undefined
         }
@@ -547,7 +524,7 @@ export default function PlanView({ countries, savedTrips, budgetBasis, setBudget
         identitySlot={switcherNode}
         stats={isBasics ? undefined : headerStats}
         basis={isPlaces || isReview ? budgetBasis : undefined}
-        onBasisChange={isPlaces || isReview ? setBudgetBasis : undefined}
+        onBasisChange={(isPlaces || isReview) && !refinement.active ? setBudgetBasis : undefined}
       />
 
       {/* Step body */}
@@ -561,11 +538,14 @@ export default function PlanView({ countries, savedTrips, budgetBasis, setBudget
             ) : plan && displayCountry ? (
               <TripReviewWorkspace
                 route={route}
-                displayCountry={displayCountry}
+                displayCountry={refinement.active ? route.orderedCountries[0] ?? displayCountry : displayCountry}
                 homeCountry={homeCountry}
                 scope={scope}
                 flagFor={flagFor}
-                onPlanWithAi={onPlanWithAi ? () => onPlanWithAi(buildAiRequest()) : undefined}
+                versionBar={refinement.versionBar}
+                customVersion={!!refinement.active}
+                onRefineDay={refinement.onRefineDay}
+                onRefineTrip={refinement.onRefineTrip}
                 notes={planActions.notes}
                 onSaveNotes={planActions.onSaveNotes}
                 nav={reviewNav}
@@ -684,6 +664,7 @@ export default function PlanView({ countries, savedTrips, budgetBasis, setBudget
         seconds={revealSeconds}
       />
       <PlanSavedToast open={showSavedToast} message={isMulti ? "Route saved to My Trips" : "Trip saved to My Trips"} onClose={dismissSavedToast} />
+      {refinement.dialog}
     </div>
   );
 }

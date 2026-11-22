@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useBreakpoint } from "../../hooks/useBreakpoint";
 import { useBackDismiss } from "../../hooks/useBackDismiss";
@@ -19,6 +19,7 @@ type Props = {
   labelledBy?: string;
   /** id of the element describing the dialog. */
   describedBy?: string;
+  returnFocusRef?: RefObject<HTMLElement>;
 };
 
 /**
@@ -36,6 +37,7 @@ export default function ModalShell({
   role = "dialog",
   labelledBy,
   describedBy,
+  returnFocusRef,
 }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<Element | null>(null);
@@ -70,6 +72,7 @@ export default function ModalShell({
     requestAnimationFrame(() => {
       const el = dialogRef.current;
       if (!el) return;
+      if (el.contains(document.activeElement)) return;
       const focusable = el.querySelector<HTMLElement>(
         'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
       );
@@ -78,11 +81,12 @@ export default function ModalShell({
 
     return () => {
       document.body.style.overflow = prev;
-      if (previousFocusRef.current instanceof HTMLElement) {
-        previousFocusRef.current.focus();
+      const target = returnFocusRef?.current ?? previousFocusRef.current;
+      if (target instanceof HTMLElement) {
+        target.focus();
       }
     };
-  }, [open]);
+  }, [open, returnFocusRef]);
 
   // Focus trap
   useEffect(() => {

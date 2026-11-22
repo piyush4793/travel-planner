@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import App from "@/App.tsx";
 import { setHashRoute } from "@/test/testUtils.ts";
 import type { Country } from "@/core/types.ts";
-import { isEnabled } from "@/core/featureFlags.ts";
 import { useBreakpoint } from "@/hooks/useBreakpoint.ts";
 import { hasAnyLocalData, canAutoImport, restoreFromTarget, isBackupOverdue } from "@/utils/backup.ts";
 import { loadPlanDraft, savePlanDraft } from "@/components/views/plan/shell/planDraft.ts";
@@ -104,47 +103,6 @@ vi.mock("@/components/shared/FreTour.tsx", () => ({
   default: () => null,
 }));
 
-vi.mock("@/components/ai/ChatModal.tsx", () => ({
-  default: (props: Record<string, unknown>) => {
-    const onClose = props.onClose as (() => void) | undefined;
-    const onSaveImportedPlan = props.onSaveImportedPlan as ((r: unknown) => void) | undefined;
-    const onPlanReady = props.onPlanReady as ((r: unknown) => void) | undefined;
-    return (
-      <div data-testid="chat-modal">
-        <div data-testid="chat-initial">{(props.initialPrompt as string) ?? ""}</div>
-        <button
-          type="button"
-          data-testid="chat-import"
-          onClick={() => onSaveImportedPlan?.({ destinationName: "Chile", cities: [], plan: { duration: "", costPerPerson: "", days: [], note: "" } })}
-        >Import</button>
-        <button
-          type="button"
-          data-testid="chat-plan-ready"
-          onClick={() => onPlanReady?.({ destinationName: "Japan", cities: [], plan: { duration: "", costPerPerson: "", days: [], note: "" } })}
-        >Ready</button>
-        <button type="button" data-testid="chat-close" onClick={() => onClose?.()}>Close</button>
-      </div>
-    );
-  },
-}));
-
-vi.mock("@/components/ai/AiItineraryModal.tsx", () => ({
-  default: (props: Record<string, unknown>) => {
-    const result = props.result as { destinationName: string };
-    const onSaveToList = props.onSaveToList as ((name: string) => void) | undefined;
-    const onClose = props.onClose as (() => void) | undefined;
-    return (
-      <div data-testid="ai-itinerary-modal">
-        <div data-testid="ai-dest">{result.destinationName}</div>
-        {onSaveToList && (
-          <button type="button" data-testid="ai-save-to-list" onClick={() => onSaveToList(result.destinationName)}>Save to list</button>
-        )}
-        <button type="button" data-testid="ai-close" onClick={() => onClose?.()}>Close</button>
-      </div>
-    );
-  },
-}));
-
 vi.mock("@/hooks/useInstallPrompt.ts", () => ({
   useInstallPrompt: () => ({
     canPrompt: false,
@@ -175,32 +133,14 @@ vi.mock("@/hooks/useCountryStore.ts", () => ({
   }),
 }));
 
-vi.mock("@/hooks/useAiPlanStore.ts", () => ({
-  useAiPlanStore: () => ({
-    getPlans: () => [],
-    deletePlan: vi.fn(),
-    canAddNew: () => true,
-    maxPlans: 3,
-    savePlan: vi.fn(),
-    replacePlan: vi.fn(),
-    getAllDestinations: () => [],
-    reload: vi.fn(),
-  }),
-}));
-
 vi.mock("@/hooks/useBreakpoint.ts", () => ({
   useBreakpoint: vi.fn(() => "desktop"),
-}));
-
-vi.mock("@/core/featureFlags.ts", () => ({
-  isEnabled: vi.fn(() => false),
 }));
 
 describe("App orchestration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     lastPlanViewProps = null;
-    vi.mocked(isEnabled).mockImplementation(() => false);
   });
 
   it("defaults to the Plan view when hash is invalid and supports top-level view switching", async () => {
@@ -229,21 +169,6 @@ describe("App orchestration", () => {
     expect(window.location.hash).toBe("#plan");
   });
 
-  it("passes AI planning handlers to PlanView only when llmPlanning is enabled", () => {
-    vi.mocked(isEnabled).mockImplementation((flag) => flag === "llmPlanning");
-    render(<App />);
-
-    expect(lastPlanViewProps?.onPlanWithAi).toBeTypeOf("function");
-    expect(lastPlanViewProps?.aiPlanCountFor).toBeTypeOf("function");
-  });
-
-  it("hides AI planning handlers on PlanView when llmPlanning is disabled", () => {
-    vi.mocked(isEnabled).mockImplementation(() => false);
-    render(<App />);
-
-    expect(lastPlanViewProps?.onPlanWithAi).toBeUndefined();
-    expect(lastPlanViewProps?.aiPlanCountFor).toBeUndefined();
-  });
   it("clears the persisted Plan draft when 'New trip' is clicked from My Trips (fresh landing, not a resume)", async () => {
     const user = userEvent.setup();
     savePlanDraft({ countries: [COUNTRY_NAMES.JAPAN], step: 2, cities: ["Tokyo"], experiences: [FOOD_EXPERIENCE], days: 7, pinned: true, scope: "international" });
@@ -266,7 +191,6 @@ describe("App shell — pull-to-refresh, storage sync & mobile nav", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     lastPlanViewProps = null;
-    vi.mocked(isEnabled).mockImplementation(() => false);
     vi.mocked(useBreakpoint).mockReturnValue("desktop");
   });
 
@@ -325,7 +249,6 @@ describe("App handler wiring", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     lastPlanViewProps = null;
-    vi.mocked(isEnabled).mockImplementation(() => false);
   });
 
   it("wires store-backed handlers into PlanView", async () => {
@@ -339,65 +262,6 @@ describe("App handler wiring", () => {
 
     expect(updateNotesMock).toHaveBeenCalledWith(COUNTRY_NAMES.JAPAN, "Bring a jacket");
     expect(recordPlannedMock).toHaveBeenCalledWith([COUNTRY_NAMES.JAPAN]);
-  });
-
-  it("routes Plan-with-AI into the chat modal, then imports a plan and saves it to the list", async () => {
-    const user = userEvent.setup();
-    vi.mocked(isEnabled).mockImplementation((flag) => flag === "llmPlanning");
-    render(<App />);
-    await screen.findByTestId("plan-view");
-
-    act(() => {
-      (lastPlanViewProps?.onPlanWithAi as (r: { signature: string; stops: { name: string; days: number; cities: string[]; experiences: string[] }[]; totalDays: number; homeCountry: string }) => void)({
-        signature: COUNTRY_NAMES.JAPAN,
-        stops: [{ name: COUNTRY_NAMES.JAPAN, days: 7, cities: ["Tokyo"], experiences: [] }],
-        totalDays: 7,
-        homeCountry: "India",
-      });
-    });
-
-    const chat = await screen.findByTestId("chat-modal");
-    expect(chat).toBeInTheDocument();
-    expect(screen.getByTestId("chat-initial")).toHaveTextContent(/Plan a trip to Japan/);
-
-    // Import a plan for a destination not already in My List — an imported plan
-    // keeps its own destinationName (Chile), unrelated to the pending route.
-    await user.click(screen.getByTestId("chat-import"));
-
-    expect(await screen.findByTestId("ai-dest")).toHaveTextContent("Chile");
-    await user.click(screen.getByTestId("ai-save-to-list"));
-    expect(recordPlannedMock).toHaveBeenCalledWith(["Chile"]);
-  });
-
-  it("route-keys a finalized AI plan by signature and records every ordered stop", async () => {
-    const user = userEvent.setup();
-    vi.mocked(isEnabled).mockImplementation((flag) => flag === "llmPlanning");
-    render(<App />);
-    await screen.findByTestId("plan-view");
-
-    act(() => {
-      (lastPlanViewProps?.onPlanWithAi as (r: { signature: string; stops: { name: string; days: number; cities: string[]; experiences: string[] }[]; totalDays: number; homeCountry: string }) => void)({
-        signature: "Japan → Thailand",
-        stops: [
-          { name: COUNTRY_NAMES.JAPAN, days: 7, cities: ["Tokyo"], experiences: [] },
-          { name: "Thailand", days: 7, cities: ["Bangkok"], experiences: [] },
-        ],
-        totalDays: 14,
-        homeCountry: "India",
-      });
-    });
-
-    // The prompt is the route-aware multi-stop brief, in visit order.
-    const initial = screen.getByTestId("chat-initial");
-    expect(initial).toHaveTextContent(/Japan → Thailand/);
-    expect(initial).toHaveTextContent(/Bangkok/);
-
-    // Finalize: the model returns destinationName "Japan"; App stamps the route
-    // signature so the plan keys by the whole route, and save records both stops.
-    await user.click(screen.getByTestId("chat-plan-ready"));
-    expect(await screen.findByTestId("ai-dest")).toHaveTextContent("Japan → Thailand");
-    await user.click(screen.getByTestId("ai-save-to-list"));
-    expect(recordPlannedMock).toHaveBeenCalledWith([COUNTRY_NAMES.JAPAN, "Thailand"]);
   });
 
   it("surfaces a cross-tab storage conflict banner and dismisses it", async () => {
@@ -442,7 +306,6 @@ describe("App fresh-device restore offer", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(isEnabled).mockImplementation(() => false);
   });
 
   afterEach(() => {

@@ -1,8 +1,9 @@
-import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
+import { useState, useRef, useEffect, useCallback, useId, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useBackDismiss } from "@/hooks/useBackDismiss";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
 import { SheetGrip, SheetCloseButton } from "./sheetChrome";
+import ModalShell from "@/components/shared/ModalShell";
 
 type Props = {
   /** Trigger button content (label / flag / caret handled by caller). */
@@ -15,6 +16,9 @@ type Props = {
   title?: string;
   /** Small glyph shown in the mobile sheet's header tile. */
   icon?: ReactNode;
+  onOpen?: () => void;
+  description?: string;
+  triggerRef?: RefObject<HTMLButtonElement>;
   children: (close: () => void) => ReactNode;
 };
 
@@ -29,20 +33,23 @@ type Props = {
  * roving keyboard navigation. Portalled to `document.body` so it is never
  * clipped by an `overflow-hidden` ancestor.
  */
-export default function PlanMenu({ trigger, ariaLabel, width = 260, triggerClassName, title, icon, children }: Props) {
+export default function PlanMenu({ trigger, ariaLabel, width = 260, triggerClassName, title, icon, onOpen, description, triggerRef, children }: Props) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0, width });
-  const btnRef = useRef<HTMLButtonElement>(null);
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number }>({ top: 0, left: 0, width, maxHeight: 0 });
+  const internalRef = useRef<HTMLButtonElement>(null);
+  const btnRef = triggerRef ?? internalRef;
+  const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const bp = useBreakpoint();
   const isMobile = bp === "mobile";
 
   const close = useCallback(() => {
     setOpen(false);
     btnRef.current?.focus();
-  }, []);
+  }, [btnRef]);
 
-  useBackDismiss(open, () => setOpen(false));
+  useBackDismiss(open && !isMobile, close);
 
   const place = useCallback(() => {
     const r = btnRef.current?.getBoundingClientRect();
@@ -51,10 +58,14 @@ export default function PlanMenu({ trigger, ariaLabel, width = 260, triggerClass
     let left = r.left;
     if (left + w > window.innerWidth - 12) left = window.innerWidth - w - 12;
     if (left < 12) left = 12;
-    setPos({ top: r.bottom + 6, left, width: w });
+    const below = Math.max(0, window.innerHeight - r.bottom - 12);
+    const above = Math.max(0, r.top - 12);
+    const flip = below < 340 && above > below;
+    setPos({ left, width: w, maxHeight: flip ? above : below, ...(flip ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
   }, [width]);
 
   function toggle() {
+    if (!open) onOpen?.();
     if (!open && !isMobile) place();
     setOpen((o) => !o);
   }
@@ -81,26 +92,27 @@ export default function PlanMenu({ trigger, ariaLabel, width = 260, triggerClass
 
   useEffect(() => {
     if (!open) return;
-    requestAnimationFrame(() => {
-      panelRef.current?.querySelector<HTMLElement>('[role="menuitemradio"], button, [tabindex]')?.focus();
+    const raf = requestAnimationFrame(() => {
+      const selected = panelRef.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+      (selected ?? panelRef.current?.querySelector<HTMLElement>('[role="menuitemradio"], button, [tabindex]'))?.focus();
     });
+    if (isMobile) return () => cancelAnimationFrame(raf);
+    place();
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") { setOpen(false); btnRef.current?.focus(); }
     }
     document.addEventListener("keydown", onKey);
     // Outside-click dismiss + reflow only apply to the anchored desktop dropdown;
     // the mobile sheet is dismissed by its scrim and Back button instead.
-    if (isMobile) {
-      return () => document.removeEventListener("keydown", onKey);
-    }
     function onDown(e: MouseEvent) {
-      if (!btnRef.current?.contains(e.target as Node) && !panelRef.current?.contains(e.target as Node)) setOpen(false);
+      if (!btnRef.current?.contains(e.target as Node) && !popupRef.current?.contains(e.target as Node)) setOpen(false);
     }
     const onReflow = () => place();
     document.addEventListener("mousedown", onDown);
     window.addEventListener("resize", onReflow);
     window.addEventListener("scroll", onReflow, true);
     return () => {
+      cancelAnimationFrame(raf);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("mousedown", onDown);
       window.removeEventListener("resize", onReflow);
@@ -110,7 +122,7 @@ export default function PlanMenu({ trigger, ariaLabel, width = 260, triggerClass
 
   const menuItems = (
     <div ref={panelRef} role="menu" aria-label={ariaLabel} onKeyDown={onPanelKey}>
-      {children(() => setOpen(false))}
+      {children(close)}
     </div>
   );
 
@@ -123,20 +135,16 @@ export default function PlanMenu({ trigger, ariaLabel, width = 260, triggerClass
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={ariaLabel}
+        aria-describedby={description ? descriptionId : undefined}
+        title={description}
         className={triggerClassName}
       >
         {trigger}
+        {description && <span id={descriptionId} className="sr-only">{description}</span>}
       </button>
 
-      {open && isMobile && createPortal(
-        <div className="fixed inset-0 z-[99999] flex flex-col justify-end" role="dialog" aria-modal="true" aria-label={ariaLabel}>
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={close}
-            className="absolute inset-0 bg-black/40 motion-safe:animate-[fadeInUp_0.15s_ease-out]"
-          />
-          <div className="relative flex max-h-[70vh] flex-col overflow-hidden rounded-t-3xl border-t border-brand-100 bg-surface-1 shadow-2xl safe-bottom motion-safe:animate-[slideUp_0.2s_ease-out]">
+      {open && isMobile && (
+        <ModalShell open onClose={close} label={ariaLabel} returnFocusRef={btnRef} backdropClassName="bg-black/40" className="relative flex max-h-[70vh] supports-[height:100dvh]:max-h-[70dvh] w-full flex-col self-end overflow-hidden rounded-t-3xl border-t border-brand-100 bg-surface-1 shadow-2xl safe-bottom motion-safe:animate-[slideUp_0.2s_ease-out]">
             <SheetGrip />
             <div className="flex shrink-0 items-center gap-2.5 border-b border-brand-100 bg-gradient-to-b from-brand-50 to-white px-4 py-3">
               {icon != null && (
@@ -153,15 +161,14 @@ export default function PlanMenu({ trigger, ariaLabel, width = 260, triggerClass
               <SheetCloseButton onClick={close} />
             </div>
             <div className="min-h-0 overflow-y-auto pb-4">{menuItems}</div>
-          </div>
-        </div>,
-        document.body,
+        </ModalShell>
       )}
 
       {open && !isMobile && createPortal(
         <div
-          style={{ position: "fixed", top: pos.top, left: pos.left, width: pos.width, zIndex: 99999 }}
-          className="overflow-hidden rounded-2xl border border-line bg-surface-1 shadow-xl motion-safe:animate-[fadeInUp_0.12s_ease-out]"
+          ref={popupRef}
+          style={{ position: "fixed", top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, maxHeight: pos.maxHeight, zIndex: 99999 }}
+          className="overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface-1 shadow-xl motion-safe:animate-[fadeInUp_0.12s_ease-out]"
         >
           {menuItems}
         </div>,

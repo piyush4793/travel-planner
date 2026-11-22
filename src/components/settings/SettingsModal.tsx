@@ -1,8 +1,7 @@
 import { useState, useRef } from "react";
-import type { LLMProviderType, LLMKeys, Country } from "../../core/types";
+import type { Country } from "../../core/types";
 import { loadLS, saveLS } from "../../core/storage";
 import { LS_KEYS } from "../../core/lsKeys";
-import { validateKey, PROVIDER_LABELS, PROVIDER_PRICING } from "../../utils/ai/llmProvider";
 import {
   exportFullBackup,
   exportCountriesCSV, importCountriesCSV, exportCountriesXLSX,
@@ -12,58 +11,17 @@ import {
   parseBackupFile, applyBackup,
   type BackupFrequency, type BackupSchedule, type BackupPreview,
 } from "../../utils/backup";
-import { isEnabled } from "../../core/featureFlags";
-import { getLLMKeys, getActiveProvider, saveLLMKeys, saveActiveProvider } from "../../core/utils/ai/llmSettings";
 import type { BudgetBasis } from "../../core/utils/budget";
 import ModalShell from "../shared/ModalShell";
-import { useConfirm } from "../shared/ConfirmDialog";
-import SettingsNav, { type SettingsNavItem } from "./settings/SettingsNav";
-import GeneralSettings from "./settings/GeneralSettings";
-import ProviderPicker, { PROVIDER_ICONS } from "./settings/ProviderPicker";
-import { SectionCard, StatusBanner, FieldLabel } from "./settings/SettingsUI";
-import StorageLocationCard from "./settings/StorageLocationCard";
+import SettingsNav, { type SettingsNavItem } from "./SettingsNav";
+import GeneralSettings from "./GeneralSettings";
+import { SectionCard, StatusBanner, FieldLabel } from "./SettingsUI";
+import StorageLocationCard from "./StorageLocationCard";
 
-
-const PROVIDERS: LLMProviderType[] = ["openai", "claude", "gemini"];
-
-const PROVIDER_HELP: Record<LLMProviderType, { placeholder: string; steps: string[] }> = {
-  openai: {
-    placeholder: "sk-...",
-    steps: [
-      "Go to platform.openai.com",
-      "Sign in or create an account",
-      "Navigate to API Keys in your account settings",
-      'Click "Create new secret key"',
-      "Copy and paste it above",
-    ],
-  },
-  claude: {
-    placeholder: "sk-ant-...",
-    steps: [
-      "Go to console.anthropic.com",
-      "Sign in or create an account",
-      "Navigate to API Keys",
-      'Click "Create Key"',
-      "Copy and paste it above",
-    ],
-  },
-  gemini: {
-    placeholder: "AIza...",
-    steps: [
-      "Go to aistudio.google.com/apikey",
-      "Sign in with your Google account",
-      'Click "Create API key"',
-      "Select or create a Google Cloud project",
-      "Copy and paste the key above",
-    ],
-  },
-};
-
-type SettingsSection = "general" | "ai" | "backup";
+type SettingsSection = "general" | "backup";
 type Props = {
   open: boolean;
   onClose: () => void;
-  onOpenChat?: () => void;
   countries?: Country[];
   homeCountry: string;
   onHomeCountryChange: (v: string) => void;
@@ -71,68 +29,16 @@ type Props = {
   onBudgetBasisChange: (b: BudgetBasis) => void;
 };
 
-export default function SettingsModal({ open, onClose, onOpenChat, countries, homeCountry, onHomeCountryChange, budgetBasis, onBudgetBasisChange }: Props) {
-  const showAi = isEnabled("llmPlanning");
+export default function SettingsModal({ open, onClose, countries, homeCountry, onHomeCountryChange, budgetBasis, onBudgetBasisChange }: Props) {
   const [section, setSection] = useState<SettingsSection>("general");
-  const [keys, setKeys] = useState<LLMKeys>(getLLMKeys);
-  const [draft, setDraft] = useState("");
-  const [provider, setProvider] = useState<LLMProviderType>(getActiveProvider);
-  const [validating, setValidating] = useState(false);
-  const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [showKey, setShowKey] = useState(false);
   const [backupFreq, setBackupFreq] = useState<BackupFrequency>(getBackupFrequency);
   const [backupSched, setBackupSched] = useState<BackupSchedule>(getBackupSchedule);
   const [backupStatus, setBackupStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const [restorePreview, setRestorePreview] = useState<BackupPreview | null>(null);
   const restoreRef = useRef<HTMLInputElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
-  const [confirmDel, ConfirmDialog] = useConfirm();
 
   if (!open) return null;
-
-  const currentKey = keys[provider] ?? "";
-  const help = PROVIDER_HELP[provider];
-
-  function handleProviderChange(p: LLMProviderType) {
-    setProvider(p);
-    saveActiveProvider(p);
-    setDraft("");
-    setStatus(null);
-    setShowKey(false);
-  }
-
-  async function handleSave() {
-    if (!draft.trim()) return;
-    setValidating(true);
-    setStatus(null);
-    const result = await validateKey(provider, draft.trim());
-    setValidating(false);
-    if (result.ok) {
-      const next = { ...keys, [provider]: draft.trim() };
-      setKeys(next);
-      saveLLMKeys(next);
-      setDraft("");
-      setStatus({ ok: true, msg: PROVIDER_LABELS[provider] + " key verified and saved!" });
-    } else {
-      setStatus({ ok: false, msg: result.error ?? "Validation failed" });
-    }
-  }
-
-  async function handleDelete() {
-    const ok = await confirmDel({
-      title: "Delete API key?",
-      message: `Remove the ${PROVIDER_LABELS[provider]} API key from this browser?`,
-      confirmLabel: "Delete",
-      variant: "danger",
-    });
-    if (!ok) return;
-    const next = { ...keys };
-    delete next[provider];
-    setKeys(next);
-    saveLLMKeys(next);
-    setDraft("");
-    setStatus({ ok: true, msg: "Key removed." });
-  }
 
   async function handleRestoreFile(file: File) {
     setBackupStatus(null);
@@ -184,11 +90,8 @@ export default function SettingsModal({ open, onClose, onOpenChat, countries, ho
     setBackupSchedule(next);
   }
 
-  const masked = currentKey ? currentKey.slice(0, 7) + "\u2022".repeat(20) + currentKey.slice(-4) : "";
-
   const navItems: SettingsNavItem<SettingsSection>[] = [
     { key: "general", icon: "\u2699\uFE0F", label: "General" },
-    ...(showAi ? [{ key: "ai" as const, icon: "\u{1F916}", label: "AI" }] : []),
     { key: "backup", icon: "\u{1F4BE}", label: "Backup" },
   ];
 
@@ -210,7 +113,7 @@ export default function SettingsModal({ open, onClose, onOpenChat, countries, ho
               <span className="flex items-center justify-center w-11 h-11 rounded-2xl bg-white/15 ring-1 ring-white/25 text-xl backdrop-blur-sm shadow-inner" aria-hidden="true">{"\u2699\uFE0F"}</span>
               <div>
                 <h2 className="text-lg font-bold leading-tight tracking-tight">Settings</h2>
-                <p className="text-[11px] text-brand-100/90">Preferences, AI keys &amp; backups</p>
+                <p className="text-[11px] text-brand-100/90">Preferences &amp; backups</p>
               </div>
             </div>
             <button onClick={onClose} className="text-white/80 hover:text-white hover:bg-white/15 text-lg leading-none p-1.5 min-w-[32px] min-h-[32px] rounded-xl focus-ring transition-colors" aria-label="Close settings">{"\u2715"}</button>
@@ -231,116 +134,6 @@ export default function SettingsModal({ open, onClose, onOpenChat, countries, ho
               budgetBasis={budgetBasis}
               onBudgetBasisChange={onBudgetBasisChange}
             />
-          </div>
-        )}
-
-        {/* AI */}
-        {section === "ai" && showAi && (
-          <div className="space-y-4" role="tabpanel" id="settings-panel-ai" aria-labelledby="settings-tab-ai">
-            <SectionCard title="AI provider" icon={"\u{1F916}"} accent="bg-brand-100 text-brand-700" desc="Choose which model powers AI trip planning. Add a key for each provider you want to use.">
-              <ProviderPicker value={provider} onChange={handleProviderChange} connected={keys} />
-            </SectionCard>
-
-            {currentKey && (
-              <SectionCard title="Current key" icon={"\u{1F511}"} accent="bg-brand-100 text-brand-600">
-                <div className="flex items-center gap-2 rounded-xl bg-surface-2 ring-1 ring-line px-3 py-2">
-                  <code className="text-xs text-brand-600 flex-1 font-mono truncate">{showKey ? currentKey : masked}</code>
-                  <button onClick={() => setShowKey(!showKey)} className="text-[11px] px-2 py-1 min-h-[32px] rounded-lg text-ink-2 hover:text-ink-body hover:bg-surface-track transition-colors focus-ring">{showKey ? "Hide" : "Show"}</button>
-                  <button onClick={handleDelete} className="text-[11px] px-2 py-1 min-h-[32px] rounded-lg text-red-500 hover:text-red-600 hover:bg-red-50 transition-colors focus-ring">Delete</button>
-                </div>
-              </SectionCard>
-            )}
-
-            <SectionCard title={currentKey ? "Replace key" : PROVIDER_LABELS[provider] + " API key"} icon={"\u2795"} accent="bg-brand-100 text-brand-800">
-              <div className="flex gap-2">
-                <input
-                  type="password"
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  placeholder={help.placeholder}
-                  className="flex-1 bg-surface-2 border border-line rounded-lg px-3 py-2.5 text-xs text-ink-1 placeholder:text-brand-200/80 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 transition-shadow"
-                  onKeyDown={(e) => e.key === "Enter" && handleSave()}
-                />
-                <button
-                  onClick={handleSave}
-                  disabled={!draft.trim() || validating}
-                  className="px-4 py-2 min-h-[32px] bg-brand-700 hover:bg-brand-600 disabled:bg-line disabled:text-ink-4 text-white text-xs font-semibold rounded-lg transition-colors focus-ring"
-                >
-                  {validating ? "Verifying\u2026" : "Save"}
-                </button>
-              </div>
-              <div className="mt-3 rounded-lg border border-accent-200 bg-accent-50 px-3 py-2">
-                <p className="text-[10px] leading-relaxed text-accent-700">
-                  {"\u26A0\uFE0F"} API keys are stored in your browser&apos;s local storage (unencrypted). Only use keys with spending limits set. Never share your browser profile.
-                </p>
-                {provider === "gemini" && (
-                  <p className="text-[10px] text-accent-600 leading-snug mt-1">
-                    {"\u{1F511}"} Gemini keys are sent as a URL parameter (Google&apos;s required pattern). Restrict your key to the Generative Language API and set IP/referrer restrictions in Google Cloud Console.
-                  </p>
-                )}
-              </div>
-            </SectionCard>
-
-            <StatusBanner status={status} />
-
-            {currentKey && onOpenChat && (
-              <button
-                onClick={() => { onClose(); onOpenChat(); }}
-                className="w-full flex items-center justify-center gap-2 py-2.5 min-h-[32px] bg-gradient-to-br from-brand-700 to-brand-800 hover:from-brand-600 hover:to-brand-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-colors focus-ring"
-              >
-                {"\u2728"} Start Planning with AI
-              </button>
-            )}
-
-            <SectionCard className="space-y-3">
-              <details className="text-[11px] text-ink-2 cursor-pointer">
-                <summary className="hover:text-ink-body font-semibold focus-ring rounded">{"\u{1F4B0}"} Token pricing reference</summary>
-                <div className="mt-2 rounded-lg overflow-hidden border border-line">
-                  <table className="w-full text-[10px]">
-                    <thead>
-                      <tr className="bg-surface-2 text-ink-body">
-                        <th className="px-3 py-1.5 text-left font-bold">Provider</th>
-                        <th className="px-3 py-1.5 text-left font-bold">Model</th>
-                        <th className="px-3 py-1.5 text-right font-bold">Input $/1M</th>
-                        <th className="px-3 py-1.5 text-right font-bold">Output $/1M</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {PROVIDERS.map((p) => {
-                        const pr = PROVIDER_PRICING[p];
-                        return (
-                          <tr key={p} className={"border-t border-surface-track " + (p === provider ? "bg-brand-50 text-ink-body" : "text-ink-2")}>
-                            <td className="px-3 py-1.5">{PROVIDER_ICONS[p]} {PROVIDER_LABELS[p]}</td>
-                            <td className="px-3 py-1.5">{pr.model}</td>
-                            <td className="px-3 py-1.5 text-right font-mono">${pr.inputPer1M}</td>
-                            <td className="px-3 py-1.5 text-right font-mono">${pr.outputPer1M}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="text-[9px] text-ink-4 mt-1">Approximate pricing {"\u2014"} check provider dashboards for exact rates</p>
-              </details>
-
-              <details className="text-[11px] text-ink-4 cursor-pointer">
-                <summary className="hover:text-ink-body focus-ring rounded">How to get a {PROVIDER_LABELS[provider]} API key</summary>
-                <ol className="mt-2 space-y-1 text-[10px] text-ink-4 list-decimal list-inside leading-relaxed">
-                  {help.steps.map((step, i) => (
-                    <li key={i}>{step}</li>
-                  ))}
-                </ol>
-              </details>
-
-              <div className="rounded-lg bg-accent-50 border border-accent-200 px-3 py-2.5 space-y-1">
-                <p className="text-[11px] text-accent-700 font-medium">{"\u26A0"} Security notice</p>
-                <p className="text-[10px] text-accent-600/80 leading-relaxed">
-                  Your API key is stored in browser localStorage and used for direct API calls.
-                  It is never sent to any server other than the selected provider ({PROVIDER_LABELS[provider]}).
-                  However, it is accessible to browser extensions and dev tools. Use a key with appropriate spending limits.
-                </p>
-              </div>
-            </SectionCard>
           </div>
         )}
 
@@ -372,7 +165,7 @@ export default function SettingsModal({ open, onClose, onOpenChat, countries, ho
 
             <StorageLocationCard onStatus={setBackupStatus} />
 
-            <SectionCard title="Export" icon={"\u{1F4E4}"} accent="bg-brand-100 text-brand-700" desc="Full backup includes everything. CSV/XLSX export only countries (human-editable).">
+            <SectionCard title="Export" icon={"\u{1F4E4}"} accent="bg-brand-100 text-brand-700" desc="Back up saved trips, custom versions and preferences. CSV/XLSX export only countries (human-editable).">
               <div className="space-y-2">
                 <button
                   onClick={async () => { await exportFullBackup(); setBackupStatus({ ok: true, msg: "Full backup downloaded!" }); }}
@@ -470,8 +263,8 @@ export default function SettingsModal({ open, onClose, onOpenChat, countries, ho
 
             <div className="bg-brand-50 border border-brand-200 rounded-xl px-3 py-2.5 space-y-1.5">
               <p className="text-[10px] text-brand-700/80 leading-relaxed">
-                {"\u{1F4A1}"} API keys are <span className="text-brand-800 font-medium">never</span> included in backups for security.
-                Full backup restores everything else {"\u2014"} reload the page after restoring.
+                {"\u{1F4A1}"} Saved custom trip versions are included. Temporary Ask AI drafts are not.
+                Reload the page after restoring a backup.
               </p>
               <p className="text-[10px] text-brand-700/80 leading-relaxed">
                 {"\u{1F4C2}"} Manual exports open a <span className="text-brand-800 font-medium">Save As</span> dialog so you can choose where to save.
@@ -524,9 +317,9 @@ export default function SettingsModal({ open, onClose, onOpenChat, countries, ho
                         ✈️ {restorePreview.tripCount} trips
                       </span>
                     )}
-                    {restorePreview.aiPlanCount > 0 && (
+                    {restorePreview.customTripCount > 0 && (
                       <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-brand-50 text-brand-700">
-                        ✨ {restorePreview.aiPlanCount} AI plans
+                        {restorePreview.customTripCount} custom trip versions
                       </span>
                     )}
                     <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-surface-track text-ink-2">
@@ -560,7 +353,6 @@ export default function SettingsModal({ open, onClose, onOpenChat, countries, ho
           </div>
         </div>
     </ModalShell>
-    {ConfirmDialog()}
     </>
   );
 }

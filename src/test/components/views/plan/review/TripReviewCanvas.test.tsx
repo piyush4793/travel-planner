@@ -78,6 +78,20 @@ function renderCanvas(
 }
 
 describe("TripReviewCanvas", () => {
+  it("places version switching beside Jump in the existing itinerary controls", () => {
+    renderCanvas({ segments: [segment("Norway", "Oslo", 3), segment("Denmark", "Copenhagen", 3)], versionControls: <button>Trip versions</button> });
+    const controls = screen.getByRole("group", { name: "Itinerary controls" });
+    expect(within(controls).getByRole("button", { name: "Trip versions" })).toBeInTheDocument();
+    expect(within(controls).getByRole("button", { name: /Jump to/ })).toBeInTheDocument();
+  });
+
+  it("keeps custom routes structurally locked while retaining version switching", () => {
+    renderCanvas({ segments: [segment("Norway", "Oslo", 3), segment("Denmark", "Copenhagen", 3)], readOnly: true, versionControls: <button>Trip versions</button> });
+    expect(screen.queryByRole("button", { name: "Edit route order" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Adjust Norway" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Trip versions" })).toBeInTheDocument();
+  });
+
   it("renders one block per stop with an honest border hop between countries", () => {
     renderCanvas({ segments: [segment("Norway", "Oslo", 3), segment("Denmark", "Copenhagen", 3)], composedPlan: composed });
     expect(screen.getByRole("heading", { name: /^Norway/, level: 3 })).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useRef, useEffect, Suspense } from "react";
+import { useState, useCallback, useRef, useEffect, Suspense } from "react";
 import type maplibregl from "maplibre-gl";
 import DevFlagPanel from "./components/shared/DevFlagPanel";
 import { lazyWithRetry as lazy } from "./utils/lazyWithRetry";
@@ -8,8 +8,6 @@ const MapView = lazy(() => import("./components/views/MapView"));
 const MyTripsView = lazy(() => import("./components/views/MyTripsView"));
 const PlanView = lazy(() => import("./components/views/plan/PlanView"));
 import { clearPlanDraft } from "./components/views/plan/shell/planDraft";
-import type { LLMTripPlanResult } from "./core/utils/ai/llmTransform";
-import { buildRoutePlanPrompt, type AiPlanRequest } from "./core/utils/ai/llmPrompts";
 import { useBudgetBasis } from "./hooks/useBudgetBasis";
 import { usePullToRefresh } from "./hooks/usePullToRefresh";
 import { loadLS, saveLS } from "./core/storage";
@@ -18,19 +16,15 @@ import { useHashView, type AppView } from "./hooks/useHashView";
 import { useCountryStore } from "./hooks/useCountryStore";
 import { useSavedTrips } from "./hooks/useSavedTrips";
 import { findSavedTripForCountries, toOpenRequest, type OpenTripRequest, type SavedTrip } from "./core/utils/savedTrips";
-import { useAiPlanStore } from "./hooks/useAiPlanStore";
 import { useBreakpoint } from "./hooks/useBreakpoint";
 import { useLifecyclePrompts } from "./hooks/useLifecyclePrompts";
 import LifecyclePromptToast from "./components/shared/LifecyclePromptToast";
-import { isEnabled } from "./core/featureFlags";
 import { useInstallPrompt } from "./hooks/useInstallPrompt";
 import AppInstallShare from "./components/shared/AppInstallShare";
 import { isBackupOverdue, autoBackupToTargetIfOverdue, hasAnyLocalData, canAutoImport, restoreFromTarget, backupToTarget } from "./utils/backup";
 
 // Lazy-load heavy modals/overlays — only fetched when first opened
-const SettingsModal = lazy(() => import("./components/ai/SettingsModal"));
-const ChatModal = lazy(() => import("./components/ai/ChatModal"));
-const AiItineraryModal = lazy(() => import("./components/ai/AiItineraryModal"));
+const SettingsModal = lazy(() => import("./components/settings/SettingsModal"));
 const FreTour = lazy(() => import("./components/shared/FreTour"));
 
 const VIEW_META: Record<AppView, { icon: string; label: string }> = {
@@ -42,7 +36,6 @@ const NAV_VIEWS = Object.keys(VIEW_META) as AppView[];
 
 export default function App() {
   const store = useCountryStore();
-  const aiPlanStore = useAiPlanStore();
   const bp = useBreakpoint();
   const isMobile = bp === "mobile";
   const installPrompt = useInstallPrompt();
@@ -50,13 +43,6 @@ export default function App() {
   const [homeCountry, setHomeCountry] = useState(() => loadLS(LS_KEYS.HOME_COUNTRY, "India"));
   const { globalBasis, activeBasis, setGlobalBasis, setActiveBasis, reload: reloadBudgetBasis } = useBudgetBasis();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
-  const [chatInitialPrompt, setChatInitialPrompt] = useState<string | undefined>();
-  const [chatAutoSend, setChatAutoSend] = useState(true);
-  const [aiPlanResult, setAiPlanResult] = useState<LLMTripPlanResult | null>(null);
-  // The composed route last handed to the AI planner, so its result can be
-  // route-keyed (stamp signature) and all stops recorded on save-to-list.
-  const pendingAiRoute = useRef<AiPlanRequest | null>(null);
   const [cinematicActive, setCinematicActive] = useState(false);
   const mainMapRef = useRef<maplibregl.Map | null>(null);
   const [backupBannerDismissed, setBackupBannerDismissed] = useState(false);
@@ -154,17 +140,14 @@ export default function App() {
   const softRefresh = useCallback(() => {
     store.reload();
     savedTrips.reload();
-    aiPlanStore.reload();
     reloadBudgetBasis();
     setHomeCountry(loadLS(LS_KEYS.HOME_COUNTRY, "India"));
     setLastBackupAt(loadLS<string>(LS_KEYS.LAST_BACKUP, ""));
-  }, [store.reload, savedTrips.reload, aiPlanStore.reload, reloadBudgetBasis]);
+  }, [store.reload, savedTrips.reload, reloadBudgetBasis]);
 
   // Disable the pull gesture while an overlay owns the screen, so its own
   // scrolling/gestures aren't hijacked.
-  const overlayOpen =
-    settingsOpen ||
-    chatOpen || aiPlanResult !== null || cinematicActive;
+  const overlayOpen = settingsOpen || cinematicActive;
   const { containerRef: pullRef, pullDistance, refreshing, threshold: pullThreshold } = usePullToRefresh({
     onRefresh: softRefresh,
     enabled: isMobile && !overlayOpen,
@@ -174,49 +157,10 @@ export default function App() {
   // app-level Trips filters were retired along with the old Trips dashboard.
   const filtered = store.myListCountries;
 
-  const handleAiPlanReady = useCallback((result: LLMTripPlanResult) => {
-    // Route-key the plan: stamp the composed route signature over the model's
-    // free-text destinationName so save/replace/count key by the whole route
-    // (N=1 signature == the single name, so single-country is byte-identical).
-    const route = pendingAiRoute.current;
-    setAiPlanResult(route ? { ...result, destinationName: route.signature } : result);
-  }, []);
-
-  const handlePlanWithAi = useCallback((request: AiPlanRequest) => {
-    pendingAiRoute.current = request;
-    setChatInitialPrompt(buildRoutePlanPrompt(request));
-    setChatAutoSend(false);
-    setChatOpen(true);
-  }, []);
-
-  const aiPlanCountFor = useCallback(
-    (name: string) => aiPlanStore.getPlans(name).length,
-    [aiPlanStore],
-  );
-
-  const handleSaveAiToList = useCallback((destinationName: string): "saved" | "exists" => {
-    // Record every ordered stop of the composed route when this result came from
-    // the route planner (its stamped name matches the pending route signature);
-    // an imported plan for another destination records just its own name.
-    const route = pendingAiRoute.current;
-    const names = route && route.signature === destinationName
-      ? route.stops.map((s) => s.name)
-      : [destinationName];
-    const fresh = names.filter((n) => !store.recentsSet.has(n));
-    if (fresh.length === 0) return "exists";
-    store.recordPlanned(names);
-    return "saved";
-  }, [store]);
-
   // ── Lifecycle nudges (soft, non-blocking) ──────────────────────────────────
   // A coarse gauge of how much travel data the user has accrued; its growth
   // since the last backup drives the backup nudge.
-  const dataFingerprint = useMemo(
-    () =>
-      store.myListCountries.length +
-      aiPlanStore.getAllDestinations().length,
-    [store.myListCountries.length, aiPlanStore],
-  );
+  const dataFingerprint = store.myListCountries.length + savedTrips.savedTrips.length;
   const handleLifecycleBackup = useCallback(async () => {
     await backupToTarget();
     setLastBackupAt(loadLS<string>(LS_KEYS.LAST_BACKUP, ""));
@@ -226,8 +170,7 @@ export default function App() {
     lastBackupAt,
     onBackup: handleLifecycleBackup,
   });
-  const lifecycleOverlayOpen =
-    settingsOpen || chatOpen || aiPlanResult !== null;
+  const lifecycleOverlayOpen = settingsOpen;
 
   return (
     <div className="flex flex-col h-viewport overflow-hidden bg-surface-3">
@@ -380,10 +323,8 @@ export default function App() {
             onSaveTrip={savedTrips.upsert}
             isTripFavorite={(name) => savedTrips.savedTrips.some((t) => t.name === name && !!t.favorite)}
             onToggleTripFavorite={savedTrips.toggleFavoriteByName}
-            onPlanWithAi={isEnabled("llmPlanning") ? handlePlanWithAi : undefined}
             onRecordPlanned={store.recordPlanned}
             onUpdateNotes={store.updateNotes}
-            aiPlanCountFor={isEnabled("llmPlanning") ? aiPlanCountFor : undefined}
             openTrip={planSeed}
             startNewNonce={newPlanNonce}
             matchSavedTrip={matchSavedTrip}
@@ -438,35 +379,7 @@ export default function App() {
 
       <Suspense fallback={null}>
         {settingsOpen && (
-          <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} onOpenChat={() => { setChatInitialPrompt(undefined); setChatOpen(true); }} countries={store.myListCountries} homeCountry={homeCountry} onHomeCountryChange={setHomeCountry} budgetBasis={globalBasis} onBudgetBasisChange={setGlobalBasis} />
-        )}
-        {chatOpen && (
-          <ChatModal
-            open={chatOpen}
-            onClose={() => { setChatOpen(false); setChatInitialPrompt(undefined); setChatAutoSend(true); }}
-            homeCountry={homeCountry}
-            onPlanReady={handleAiPlanReady}
-            onOpenSettings={() => setSettingsOpen(true)}
-            initialPrompt={chatInitialPrompt}
-            autoSend={chatAutoSend}
-            onSaveImportedPlan={(result) => { setAiPlanResult(result); setChatOpen(false); }}
-          />
-        )}
-        {aiPlanResult && (
-          <AiItineraryModal
-            result={aiPlanResult}
-            onClose={() => setAiPlanResult(null)}
-            onSaveToList={
-              store.recentsSet.has(aiPlanResult.destinationName) ||
-              store.myListNames.some((n) => n.toLowerCase() === aiPlanResult.destinationName.toLowerCase())
-                ? undefined : handleSaveAiToList
-            }
-            existingPlans={aiPlanStore.getPlans(aiPlanResult.destinationName)}
-            canAddNew={aiPlanStore.canAddNew(aiPlanResult.destinationName)}
-            maxPlans={aiPlanStore.maxPlans}
-            onSavePlan={() => { if (aiPlanResult) { aiPlanStore.savePlan(aiPlanResult); } }}
-            onReplacePlan={(id) => { if (aiPlanResult) { aiPlanStore.replacePlan(id, aiPlanResult); } }}
-          />
+          <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} countries={store.myListCountries} homeCountry={homeCountry} onHomeCountryChange={setHomeCountry} budgetBasis={globalBasis} onBudgetBasisChange={setGlobalBasis} />
         )}
 
         <FreTour

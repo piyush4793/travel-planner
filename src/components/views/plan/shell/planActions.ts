@@ -5,7 +5,6 @@
  * scope-aware seam ready for the future multi-country trip composite.
  */
 export type PlanActions = {
-  aiPlanCount: number;
   notes: string;
   onSaveNotes?: (notes: string) => void;
 };

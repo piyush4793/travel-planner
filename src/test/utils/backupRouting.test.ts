@@ -25,8 +25,8 @@ describe("hasAnyLocalData", () => {
     expect(hasAnyLocalData()).toBe(true);
   });
 
-  it("is true when AI plans exist", () => {
-    localStorage.setItem(LS_KEYS.AI_PLANS, JSON.stringify({ Japan: [{}] }));
+  it("is true when saved trips exist", () => {
+    localStorage.setItem(LS_KEYS.SAVED_TRIPS, JSON.stringify([{ id: "trip", name: "Japan", stops: [] }]));
     expect(hasAnyLocalData()).toBe(true);
   });
 });

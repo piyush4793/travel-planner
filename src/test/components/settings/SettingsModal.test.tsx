@@ -1,14 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import SettingsModal from "@/components/ai/SettingsModal.tsx";
-import { getActiveProvider, getLLMKeys, saveLLMKeys } from "@/core/utils/ai/llmSettings.ts";
+import SettingsModal from "@/components/settings/SettingsModal.tsx";
 import { LS_KEYS } from "@/core/lsKeys.ts";
 import type { BudgetBasis } from "@/core/utils/budget.ts";
 import type { Country } from "@/core/types.ts";
 
 const mocks = vi.hoisted(() => ({
-  validateKey: vi.fn(),
   exportFullBackup: vi.fn(),
   exportCountriesCSV: vi.fn(),
   exportCountriesXLSX: vi.fn(),
@@ -16,14 +14,6 @@ const mocks = vi.hoisted(() => ({
   parseBackupFile: vi.fn(),
   applyBackup: vi.fn(),
 }));
-
-vi.mock("@/utils/ai/llmProvider.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/utils/ai/llmProvider.ts")>();
-  return {
-    ...actual,
-    validateKey: mocks.validateKey,
-  };
-});
 
 vi.mock("@/utils/backup.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/utils/backup.ts")>();
@@ -38,14 +28,14 @@ vi.mock("@/utils/backup.ts", async (importOriginal) => {
   };
 });
 
-vi.mock("@/core/featureFlags.ts", () => ({
-  isEnabled: (flag: string) => flag === "llmPlanning" || flag === "searchableHomeCountry",
+vi.mock("@/core/featureFlags.ts", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/core/featureFlags.ts")>(),
+  isEnabled: (flag: string) => flag === "searchableHomeCountry",
 }));
 
 const baseProps = {
   open: true,
   onClose: vi.fn(),
-  onOpenChat: vi.fn(),
   countries: [
     {
       name: "Japan",
@@ -75,7 +65,6 @@ describe("SettingsModal", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
-    mocks.validateKey.mockResolvedValue({ ok: true });
     mocks.exportFullBackup.mockResolvedValue(undefined);
     mocks.exportCountriesCSV.mockResolvedValue(undefined);
     mocks.exportCountriesXLSX.mockResolvedValue(undefined);
@@ -95,16 +84,12 @@ describe("SettingsModal", () => {
     expect(screen.getByRole("heading", { name: /settings/i })).toBeInTheDocument();
     expect(screen.getByRole("tablist", { name: /settings sections/i })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /general/i })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: /ai/i })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /^ai$/i })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /backup/i })).toBeInTheDocument();
   });
 
   it("switches visible panels with SettingsNav clicks and arrow keys", async () => {
     const { user } = renderSettings();
-
-    await user.click(screen.getByRole("tab", { name: /ai/i }));
-    expect(screen.getByRole("tabpanel", { name: /ai/i })).toBeInTheDocument();
-    expect(screen.getByText(/token pricing reference/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /backup/i }));
     expect(screen.getByRole("tabpanel", { name: /backup/i })).toBeInTheDocument();
@@ -113,81 +98,23 @@ describe("SettingsModal", () => {
     const backupTab = screen.getByRole("tab", { name: /backup/i });
     backupTab.focus();
     await user.keyboard("{ArrowLeft}");
-    expect(screen.getByRole("tab", { name: /ai/i })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tabpanel", { name: /ai/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /general/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel", { name: /general/i })).toBeInTheDocument();
   });
 
-  it("saves a validated API key and shows the saved key controls", async () => {
+  it("does not revive provider setup or read retired secrets when old data exists", async () => {
+    localStorage.setItem("tp_features", JSON.stringify({ llmPlanning: true }));
+    localStorage.setItem("tp_llm_keys", "retired-local-only-fixture");
+    localStorage.setItem("tp_llm_provider", JSON.stringify("gemini"));
+    const read = vi.spyOn(localStorage, "getItem");
     const { user } = renderSettings();
-
-    await user.click(screen.getByRole("tab", { name: /ai/i }));
-    await user.type(screen.getByPlaceholderText("sk-..."), "sk-valid-key");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/openai key verified and saved/i)).toBeInTheDocument();
-    });
-    expect(mocks.validateKey).toHaveBeenCalledWith("openai", "sk-valid-key");
-    expect(getLLMKeys()).toEqual({ openai: "sk-valid-key" });
-    expect(screen.getByText(/current key/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /show/i })).toBeInTheDocument();
-  });
-
-  it("shows validation errors without saving the rejected key", async () => {
-    mocks.validateKey.mockResolvedValueOnce({ ok: false, error: "Bad API key" });
-    const { user } = renderSettings();
-
-    await user.click(screen.getByRole("tab", { name: /ai/i }));
-    await user.type(screen.getByPlaceholderText("sk-..."), "sk-invalid");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Bad API key")).toBeInTheDocument();
-    });
-    expect(getLLMKeys()).toEqual({});
-  });
-
-  it("persists provider switching and uses the selected provider placeholder", async () => {
-    const { user } = renderSettings();
-
-    await user.click(screen.getByRole("tab", { name: /ai/i }));
-    await user.click(screen.getByRole("radio", { name: /gemini/i }));
-
-    expect(getActiveProvider()).toBe("gemini");
-    expect(screen.getByPlaceholderText("AIza...")).toBeInTheDocument();
-    expect(screen.getByText(/gemini keys are sent as a url parameter/i)).toBeInTheDocument();
-  });
-
-  it("deletes an existing API key through the confirmation dialog", async () => {
-    saveLLMKeys({ openai: "sk-existing-key" });
-    const { user } = renderSettings();
-
-    await user.click(screen.getByRole("tab", { name: /ai/i }));
-    await user.click(screen.getByRole("button", { name: /show/i }));
-    expect(screen.getByText("sk-existing-key")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /delete/i }));
-    const dialog = screen.getByRole("alertdialog", { name: /delete api key/i });
-    expect(dialog).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Key removed.")).toBeInTheDocument();
-    });
-    expect(getLLMKeys()).toEqual({});
-  });
-
-  it("starts AI planning from a saved key by closing settings and opening chat", async () => {
-    saveLLMKeys({ openai: "sk-existing-key" });
-    const onClose = vi.fn();
-    const onOpenChat = vi.fn();
-    const { user } = renderSettings({ onClose, onOpenChat });
-
-    await user.click(screen.getByRole("tab", { name: /ai/i }));
-    await user.click(screen.getByRole("button", { name: /start planning with ai/i }));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onOpenChat).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    expect(screen.queryByText(/api key|provider|token pricing/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /backup/i }));
+    expect(screen.getByText(/temporary ask ai drafts are not/i)).toBeInTheDocument();
+    expect(read).not.toHaveBeenCalledWith("tp_llm_keys");
+    read.mockRestore();
+    expect(localStorage.getItem("tp_llm_keys")).toBe("retired-local-only-fixture");
   });
 
   it("calls budget and home-country change handlers from General settings", async () => {
@@ -242,7 +169,7 @@ describe("SettingsModal", () => {
       exportedAt: "2024-01-01T10:00:00Z",
       countryCount: 2,
       tripCount: 1,
-      aiPlanCount: 0,
+      customTripCount: 2,
       totalKeys: 5,
     });
     const { user } = renderSettings();
@@ -255,6 +182,7 @@ describe("SettingsModal", () => {
 
     expect(await screen.findByRole("heading", { name: /Restore Backup/i })).toBeInTheDocument();
     expect(screen.getByText(/2 countries/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 custom trip versions/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Restore Now/i }));
     expect(mocks.applyBackup).toHaveBeenCalledWith({ data: true });

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import type { BackupTargetKind } from "../../../core/platform/defaults";
-import { getPlatformProfile } from "../../../core/platform/platformProfile";
-import { allBackupTargets, getBackupTarget } from "../../../core/platform/selectBackupTarget";
-import { fileSystemBackupTarget, forgetBackupFolder } from "../../../core/adapters/backup/fileSystemBackupTarget";
+import type { BackupTargetKind } from "../../core/platform/defaults";
+import { getPlatformProfile } from "../../core/platform/platformProfile";
+import { allBackupTargets, getBackupTarget } from "../../core/platform/selectBackupTarget";
+import { fileSystemBackupTarget, forgetBackupFolder } from "../../core/adapters/backup/fileSystemBackupTarget";
 import {
   getBackupTargetKind, setBackupTargetKind,
   backupToTarget, restoreFromTarget,
-} from "../../../utils/backup";
+} from "../../utils/backup";
 import { SectionCard } from "./SettingsUI";
 
 const KIND_LABEL: Record<BackupTargetKind, string> = {

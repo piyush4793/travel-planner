@@ -8,7 +8,7 @@ Vite 5 + React 18 + TypeScript + Tailwind CSS + MapLibre GL. Personal travel pla
 
 ```bash
 npx tsc --noEmit        # fastest type-check loop
-npm test                # Vitest suite (1335 tests)
+npm test                # Vitest suite (run for current totals)
 npm run test:coverage   # coverage report (must stay ≥ 92% total statements/lines)
 npm run build           # tsc && vite build
 npm run validate        # tsc + tests(+coverage) + knip + build
@@ -20,10 +20,10 @@ Before committing, ensure adequate test coverage for the behavior you changed (a
 **Coverage gate (hard):** the pre-commit hook and `npm run validate` run `vitest run --coverage`, which enforces a **global floor of 92% statements/lines, 87% branches, 88% functions** (set in `vite.config.ts` `coverage.thresholds`). A commit is blocked if total coverage drops below those floors. Per-directory thresholds also apply (`src/utils/**` 60/50/60, `src/core/utils/**` 80/70/80, etc.). Raise the floor when coverage rises; never lower it to force a commit through.
 
 Current testing priority:
-- Total statement coverage is 92.95% (1335 tests). Plan/itinerary surfaces and the `ai` folder (`ChatModal` import/link/finalize flows, `SettingsModal` backup/restore/CSV flows) are now covered; the Trips view covers sort/filter plus saved-trip open/favorite/delete flows; the cinematic pure engine (`cinematic/engine.ts`) is unit-tested; `importParser` (incl. `fetchChatLink`), `useChatSession`, `core/storage`, and `App.tsx` orchestration handlers are covered; the platform-backup stack (`core/platform/*`, `core/adapters/backup/*`, `StorageLocationCard`) is covered via a reusable fake File System helper (`src/test/support/fakeFileSystem.ts`); remaining gaps are the maplibre-heavy `ItineraryCinematic` React shell / `MapView` / `HoverCard` (need a real WebGL context).
+- Run coverage for current totals. New refinement suites cover request binding, immutable transforms, storage/quota/corruption, preview/acceptance, active-route exports and backup. Existing suites cover Plan/itinerary, General/Backup settings, Trips, cinematic pure engine, imports, storage, App orchestration and platform backup; real WebGL-heavy shells remain integration-heavy.
 - Reuse `src/test/testUtils.ts` helpers for localStorage seeding, route setup, and deterministic timers in timing-sensitive UI tests.
 - Prefer `fireEvent` over `userEvent.tab()` for focus-trap/timing-sensitive assertions (jsdom focus timing is flaky).
-- `src/components/**` thresholds remain intentionally low in `vite.config.ts`; tighten them now that broad integration coverage exists.
+- `src/components/**` floors are 80% statements/lines/branches and 75% functions; preserve them alongside the global floors.
 
 ## TC Coverage Agent Workflow
 
@@ -79,14 +79,12 @@ Keep the three docs in sync; if one changes terminology or counts, the others sh
 | Country catalog, implicit Recents/MRU, lazy seed enrichment | `src/hooks/useCountryStore.ts` |
 | Per-country rule loading + cache | `src/hooks/useCountryRule.ts` |
 | Saved-trip snapshot store (My Trips) | `src/hooks/useSavedTrips.ts` |
-| AI plan persistence | `src/hooks/useAiPlanStore.ts` |
-| LLM chat state machine | `src/hooks/useChatSession.ts` |
 | Hash-based routing | `src/hooks/useHashView.ts` |
 | Breakpoint detection | `src/hooks/useBreakpoint.ts` |
 | Shared Back-button overlay stack (closes topmost overlay first; **persistent mode** lets one `open` window guard a multi-step flow so Back walks steps) | `src/hooks/useBackDismiss.ts` |
 | Cinematic map experience (React shell) | `src/components/country/ItineraryCinematic.tsx` |
 | Cinematic pure engine (paths, bearings, markers, rAF) | `src/components/country/cinematic/engine.ts` |
-| AI chat/settings modals | `src/components/ai/ChatModal.tsx`, `src/components/ai/SettingsModal.tsx` |
+| General/Backup Settings | `src/components/settings/SettingsModal.tsx` |
 | Guided planning wizard (view) | `src/components/views/plan/PlanView.tsx` |
 | Guided planning funnel hook | `src/hooks/usePlanBuilder.ts` |
 | Plan wizard subcomponents | `src/components/views/plan/steps/{DestinationPicker,PlanBasicsStep,PlanRouteSummary}.tsx · controls/{DayLengthControl,PlanCityJumpNav}.tsx` |
@@ -133,7 +131,7 @@ Keep the three docs in sync; if one changes terminology or counts, the others sh
 
 | View | Purpose |
 |---|---|
-| **Plan** (default landing) | Luxury emerald/ivory guided planning wizard — a streamlined funnel **Basics → Places (conditional) → Your trip** (`src/components/views/plan/`, orchestrated by `PlanView` + `usePlanBuilder`; steps are `["basics", ...(anyUnitHasCities ? ["cities"] : []), "review"]`). Basics = party size (`PillGroup`) + vibe/experience chips + live `PlanRouteSummary`. On desktop Basics + Places sit on an elevated **"stage"** — a bordered white panel centred in the canvas (`lg:my-auto` + card styling in `PlanView`), so short steps read as an intentional luxe focal surface instead of floating on empty ivory (mobile stays full-bleed; Basics still centres its hero vertically, Places top-aligns). Basics also swaps its centred hero for a **left editorial header** ("Trip basics" eyebrow → "Who's going & what you love?" → subline) and a **two-column layout** (questions left, live summary as a companion card right) from `lg` up; the shared `PlanTripHeader` `width` prop (`narrow`/`wide`/`review`) keeps the header aligned to each step's body (Basics + Places share `wide`/`max-w-5xl`). **Places** (`PlanPlacesStep`) is a conditional step (skipped when no stop has cities) rendered as a **Design D decision surface**: a consolidated dark **header card** (country identity — a dropdown **country switcher** with a place-count badge for a multi-stop route via `PlanMenu` (breakpoint-aware: anchored dropdown desktop / scrimmed bottom-sheet mobile — same for Sort + basis), static name for one stop — trip stats *days · places · countries[multi] · budget*, and a trip-scoped **"Who's going"** basis dropdown) over rich **D3 decision cards** (a two-column card: ✓/+ affordance · name · one-line "known for" brief · experience chips with focus lit + a few muted [capped at `MAX_CHIPS`] on the left; a ≈nights · ☀best window · ⚠avoid-window rail + sparse "Top for X" signal on the right; plus an **ⓘ** opening `CityDetailModal` — a responsive detail surface [bottom-sheet mobile / centered modal desktop via `ModalShell`] with the full brief, uncapped tags and stay/season windows) in a two-up grid on `lg`; a single per-country **`PlanFilters`** control (experiences, anchored popover desktop / bottom-sheet mobile via `useBreakpoint`, count badge, hidden when the stop has no tags) and a **Sort** dropdown sit above them. The header is editorial: a single-row, truncating **"Which places in {Country}?"** question (country name lit emerald; `whitespace-nowrap` + `truncate` so long names stay one line with the trailing `?` preserved) + a short subline — pristine **"Suggested picks — add or drop any."**, flipping to an inline **Edited · ↺ Reset to suggested** affordance once a stop is hand-picked (no separate Reset pill). The selected/total count renders as an **`{N} of {M}`** badge beside the body's **"In your plan"** row (no "places" word — deduped, since the heading + top stat already read as places/stops). The primary stop shares the same `usePlanBuilder` city state as the Review canvas's per-stop Adjust drawer (lock-step); a multi-stop route loads additional stops via `useTripRules` + `useTripPlanner` and the header stats span the whole composed route. **Experiences are per-country** — Basics seeds the trip vibe; each stop inherits it until diverged in Filters. On desktop the step breaks out to `max-w-5xl`. The shared `PlanTripHeader` carries route identity, stats, party-size basis, Share, and the saved-trip ★ favorite control; the redundant duration·cost chip is hidden on Review. **"Your trip" is one unified Route Canvas** (`TripReviewWorkspace` → `TripReviewCanvas` + `TripContextRail`, laid out by `PlanWorkspaceShell`) for **both single- and multi-country trips**: it normalises the primary funnel (`usePlanBuilder`) + each additional stop (`useTripPlanner`) into one ordered `ReviewSegment[]` and folds them into a single plan (`composeTripPlan`, **N=1 byte-identical**). The centre renders a **segmented composed itinerary** — a composed summary strip + cross-route `PlanCityJumpNav` over per-country segment blocks, each keeping its own rich `ItineraryView(seg.plan, seg.rule, "luxury")` (transport separators, route/search/maps links, eat/hotel pills), collapsible (anchor open by default) with route-relative day ranges (`shiftPlanDays`), and honest `BorderHop` rows between countries (great-circle flight estimate; rail/road "varies"; hops cost no days). Route order + anchor are display layers tuned from a single trip-level `RouteLeversBar` (drag-and-drop `RouteOrderEditor` via pure `moveIndex`/`orderByProximity`, keyboard reorder, ✨ Auto-arrange) with the inline jump-to-city dropdown on the same row. Each stop is shaped in its own ✏️ **Adjust drawer** (`SegmentAdjustDrawer`, `ModalShell` bottom-sheet mobile / centered modal desktop) — a Shape tab (`FocusChips`/`CityPicker`/`DayLengthControl` over `usePlanBuilder`|`useTripPlanner`) + a data-gated Details tab — so there is **no Shape rail**. Each segment header is a full-bleed collapse toggle: row 1 = flag · bold emerald name (hero) · ✏️ Adjust · collapse chevron; row 2 = places · day range · budget; the **anchor cue is a slim amber left accent bar** (sr-only "— anchor stop"), never a competing pill. The single right **`TripContextRail`** is trip-level reference only (Trip readiness, honest budget ledger with active basis, per-country `MonthHeatmap`/watch-outs/stopover tips, `PlanNotesSection` notes; sections render only when data exists); on desktop it renders inline + collapses to a reopen tab (persisted to `LS_KEYS.PLAN_UI`), on tablet/mobile it opens as a bottom-sheet drawer from a sticky "Insights" bar (`useBackDismiss` + Escape). Editing a stop’s levers regenerates the composed plan live — no stepping back. The composed toolbar (`ItineraryToolbar`, built once in `TripReviewWorkspace`) carries **📄 PDF** (`pdfExport`), **✨ AI plan** (`llmPlanning`); **📤 Share** is promoted to the wizard header (`PlanShareButton`, left of the ★ favourite) reading the order-aware composed plan from the shared `useReviewRoute` hook, so it is never buried and always shares the on-screen route order; **Cinematic launches from the Plan wizard** using the cinematic-only `MapView` backdrop. The toolbar node is handed to **both** surfaces so it mounts exactly once per breakpoint: on **desktop** `TripReviewCanvas` pins it as a foot below the itinerary (`pinToolbar = useBreakpoint() === "desktop"`); on **tablet/mobile** it lives in a neutral **"Tools" bottom-sheet** (`PlanWorkspaceShell` `actions` prop, reusing the "Insights" sheet pattern) opened from the mobile bottom bar. The funnel persists to `LS_KEYS.PLAN_DRAFT` (`planDraft.ts`) so refresh resumes the same step/selections. **Step navigation**: the header shows a **labeled, tappable stepper** (`Basics · Places · Review`, active/done/upcoming states) that doubles as back-nav — tap an earlier step to revisit it; there is no separate "Step N of M" caption. Device/gesture **Back walks one step back** at a time before leaving `#plan`, via a **persistent** `useBackDismiss` guard registered in `PlanView` (kept above the early return). Any open rail drawer registers on top of that guard, so Back closes the drawer first (LIFO), then steps. **On mobile the shared header compacts** (`PlanTripHeader`, `useBreakpoint`): the route title names only the first stop + a **+N** pill (full route in the `aria-label`), the "who's going" basis collapses to an **icon-only** `BasisMenu` (`iconOnly`, party size kept in the accessible name), and the **stepper is dropped on the Review canvas** (`hideStepperOnCompact`) to free itinerary real-estate. Since the review footer is hidden below `lg` (`hidden lg:block`), the workspace's mobile bottom bar (`PlanWorkspaceShell` `nav`) carries the wizard nav there as **one unified segmented toolbar** (a single rounded-full bar with hairline `divide-x` dividers so it reads as a cohesive bar echoing the app tab bar below it, not four floating buttons) — `[← Back] [Insights] [Tools] [＋ Plan another]` (flanking icon cells frame the two labelled action cells; the middle cells share one `text-ink-1` weight; renamed from the vague "Good to know"/"⋯ More" to content-indicating **Insights** / **Tools**; the primary 📤 Share now lives in the header; ＋ Plan another is neutral so they don't compete). The Route Canvas levers also shorten on mobile (`Route order`→`Route`, `Jump to country / city…`→`Jump`, aria-labels unchanged). The Plan page is self-contained — it owns all destination detail; Cinematic is the shared overlay it reuses, and combine-with pills are plain informational chips. |
+| **Plan** (default landing) | Luxury emerald/ivory guided planning wizard — a streamlined funnel **Basics → Places (conditional) → Your trip** (`src/components/views/plan/`, orchestrated by `PlanView` + `usePlanBuilder`; steps are `["basics", ...(anyUnitHasCities ? ["cities"] : []), "review"]`). Basics = party size (`PillGroup`) + vibe/experience chips + live `PlanRouteSummary`. On desktop Basics + Places sit on an elevated **"stage"** — a bordered white panel centred in the canvas (`lg:my-auto` + card styling in `PlanView`), so short steps read as an intentional luxe focal surface instead of floating on empty ivory (mobile stays full-bleed; Basics still centres its hero vertically, Places top-aligns). Basics also swaps its centred hero for a **left editorial header** ("Trip basics" eyebrow → "Who's going & what you love?" → subline) and a **two-column layout** (questions left, live summary as a companion card right) from `lg` up; the shared `PlanTripHeader` `width` prop (`narrow`/`wide`/`review`) keeps the header aligned to each step's body (Basics + Places share `wide`/`max-w-5xl`). **Places** (`PlanPlacesStep`) is a conditional step (skipped when no stop has cities) rendered as a **Design D decision surface**: a consolidated dark **header card** (country identity — a dropdown **country switcher** with a place-count badge for a multi-stop route via `PlanMenu` (breakpoint-aware: anchored dropdown desktop / scrimmed bottom-sheet mobile — same for Sort + basis), static name for one stop — trip stats *days · places · countries[multi] · budget*, and a trip-scoped **"Who's going"** basis dropdown) over rich **D3 decision cards** (a two-column card: ✓/+ affordance · name · one-line "known for" brief · experience chips with focus lit + a few muted [capped at `MAX_CHIPS`] on the left; a ≈nights · ☀best window · ⚠avoid-window rail + sparse "Top for X" signal on the right; plus an **ⓘ** opening `CityDetailModal` — a responsive detail surface [bottom-sheet mobile / centered modal desktop via `ModalShell`] with the full brief, uncapped tags and stay/season windows) in a two-up grid on `lg`; a single per-country **`PlanFilters`** control (experiences, anchored popover desktop / bottom-sheet mobile via `useBreakpoint`, count badge, hidden when the stop has no tags) and a **Sort** dropdown sit above them. The header is editorial: a single-row, truncating **"Which places in {Country}?"** question (country name lit emerald; `whitespace-nowrap` + `truncate` so long names stay one line with the trailing `?` preserved) + a short subline — pristine **"Suggested picks — add or drop any."**, flipping to an inline **Edited · ↺ Reset to suggested** affordance once a stop is hand-picked (no separate Reset pill). The selected/total count renders as an **`{N} of {M}`** badge beside the body's **"In your plan"** row (no "places" word — deduped, since the heading + top stat already read as places/stops). The primary stop shares the same `usePlanBuilder` city state as the Review canvas's per-stop Adjust drawer (lock-step); a multi-stop route loads additional stops via `useTripRules` + `useTripPlanner` and the header stats span the whole composed route. **Experiences are per-country** — Basics seeds the trip vibe; each stop inherits it until diverged in Filters. On desktop the step breaks out to `max-w-5xl`. The shared `PlanTripHeader` carries route identity, stats, party-size basis, Share, and the saved-trip ★ favorite control; the redundant duration·cost chip is hidden on Review. **"Your trip" is one unified Route Canvas** (`TripReviewWorkspace` → `TripReviewCanvas` + `TripContextRail`, laid out by `PlanWorkspaceShell`) for **both single- and multi-country trips**: it normalises the primary funnel (`usePlanBuilder`) + each additional stop (`useTripPlanner`) into one ordered `ReviewSegment[]` and folds them into a single plan (`composeTripPlan`, **N=1 byte-identical**). The centre renders a **segmented composed itinerary** — a composed summary strip + cross-route `PlanCityJumpNav` over per-country segment blocks, each keeping its own rich `ItineraryView(seg.plan, seg.rule, "luxury")` (transport separators, route/search/maps links, eat/hotel pills), collapsible (anchor open by default) with route-relative day ranges (`shiftPlanDays`), and honest `BorderHop` rows between countries (great-circle flight estimate; rail/road "varies"; hops cost no days). Route order + anchor are display layers tuned from a single trip-level `RouteLeversBar` (drag-and-drop `RouteOrderEditor` via pure `moveIndex`/`orderByProximity`, keyboard reorder, ✨ Auto-arrange) with the inline jump-to-city dropdown on the same row. Each stop is shaped in its own ✏️ **Adjust drawer** (`SegmentAdjustDrawer`, `ModalShell` bottom-sheet mobile / centered modal desktop) — a Shape tab (`FocusChips`/`CityPicker`/`DayLengthControl` over `usePlanBuilder`|`useTripPlanner`) + a data-gated Details tab — so there is **no Shape rail**. Each segment header is a full-bleed collapse toggle: row 1 = flag · bold emerald name (hero) · ✏️ Adjust · collapse chevron; row 2 = places · day range · budget; the **anchor cue is a slim amber left accent bar** (sr-only "— anchor stop"), never a competing pill. The single right **`TripContextRail`** is trip-level reference only (Trip readiness, honest budget ledger with active basis, per-country `MonthHeatmap`/watch-outs/stopover tips, `PlanNotesSection` notes; sections render only when data exists); on desktop it renders inline + collapses to a reopen tab (persisted to `LS_KEYS.PLAN_UI`), on tablet/mobile it opens as a bottom-sheet drawer from a sticky "Insights" bar (`useBackDismiss` + Escape). Editing a stop’s levers regenerates the composed plan live — no stepping back. The composed toolbar (`ItineraryToolbar`, built once in `TripReviewWorkspace`) carries **📄 PDF** (`pdfExport`), **Ask AI** (`tripRefinement`); **📤 Share** is promoted to the wizard header (`PlanShareButton`, left of the ★ favourite) reading the order-aware composed plan from the shared `useReviewRoute` hook, so it is never buried and always shares the on-screen route order; **Cinematic launches from the Plan wizard** using the cinematic-only `MapView` backdrop. The toolbar node is handed to **both** surfaces so it mounts exactly once per breakpoint: on **desktop** `TripReviewCanvas` pins it as a foot below the itinerary (`pinToolbar = useBreakpoint() === "desktop"`); on **tablet/mobile** it lives in a neutral **"Tools" bottom-sheet** (`PlanWorkspaceShell` `actions` prop, reusing the "Insights" sheet pattern) opened from the mobile bottom bar. The funnel persists to `LS_KEYS.PLAN_DRAFT` (`planDraft.ts`) so refresh resumes the same step/selections. **Step navigation**: the header shows a **labeled, tappable stepper** (`Basics · Places · Review`, active/done/upcoming states) that doubles as back-nav — tap an earlier step to revisit it; there is no separate "Step N of M" caption. Device/gesture **Back walks one step back** at a time before leaving `#plan`, via a **persistent** `useBackDismiss` guard registered in `PlanView` (kept above the early return). Any open rail drawer registers on top of that guard, so Back closes the drawer first (LIFO), then steps. **On mobile the shared header compacts** (`PlanTripHeader`, `useBreakpoint`): the route title names only the first stop + a **+N** pill (full route in the `aria-label`), the "who's going" basis collapses to an **icon-only** `BasisMenu` (`iconOnly`, party size kept in the accessible name), and the **stepper is dropped on the Review canvas** (`hideStepperOnCompact`) to free itinerary real-estate. Since the review footer is hidden below `lg` (`hidden lg:block`), the workspace's mobile bottom bar (`PlanWorkspaceShell` `nav`) carries the wizard nav there as **one unified segmented toolbar** (a single rounded-full bar with hairline `divide-x` dividers so it reads as a cohesive bar echoing the app tab bar below it, not four floating buttons) — `[← Back] [Insights] [Tools] [＋ Plan another]` (flanking icon cells frame the two labelled action cells; the middle cells share one `text-ink-1` weight; renamed from the vague "Good to know"/"⋯ More" to content-indicating **Insights** / **Tools**; the primary 📤 Share now lives in the header; ＋ Plan another is neutral so they don't compete). The Route Canvas levers also shorten on mobile (`Route order`→`Route`, `Jump to country / city…`→`Jump`, aria-labels unchanged). The Plan page is self-contained — it owns all destination detail; Cinematic is the shared overlay it reuses, and combine-with pills are plain informational chips. |
 | **Trips** (My Trips) | Gallery of **saved-trip snapshots** built when a plan reaches the Review step (`useSavedTrips` over `LS_KEYS.SAVED_TRIPS`). A **search box** (`tripMatchesQuery` — name/country/city, with a clear-search no-results state) sits above the ★ favorites section then newest-first; a scope **filter dropdown** (shared `FilterChip`, All / `🏠 {homeCountry}` / `🌍 International` with live counts, molded from `homeCountry` — no "India" literal) appears **only when the library spans both scopes** (`tripScopeOf` — derived from each trip's **primary destination** via `scopeForDestination`, self-healing a stale/corrupt stored `SavedTrip.scope`) and narrows the gallery by trip scope. Each `SavedTripCard` shows flags (scope-aware via `unitFlag`) + a scope badge (`🏠 {homeCountry}` / `🌍 International`) + route name (`tripSignature`, e.g. "Japan → Thailand"), city chips, `days · places · cost` (with the trip's *saved* basis icon) and a relative "saved" label, plus favorite ★ and delete (`useConfirm`) actions. **Each card is a stretched-action** — a full-card overlay `<button aria-label="Open {name}">` (z-10) reopens the route in the Plan wizard (`onOpen` → `App` sets `planSeed` via `toOpenRequest(trip, nonce)` (an `OpenTripRequest`), passes it as `PlanView openTrip` and switches to `#plan`; a nonce-guarded restore effect snaps the active budget basis back to the saved one, reseeds `selection`, jumps to Review, **records the route into Recents** (`onRecordPlanned`), stays **save-toast-silent** during hydration (`reopenedRef`), and **rehydrates each stop's snapshot cities + tuned length + experience focus, pinned** — primary via `usePlanBuilder`'s `PlanBuilderSeed`, additional stops via `useTripPlanner`'s `TripPlannerSeed`; applied once per nonce, aligned to resolved order, dropping cities absent from current rules, and — multi-stop — waiting for every seeded stop's rules to load first). Each stop's snapshot `days` is the **honest rendered length** (`plan.days.length`), not the pre-expansion pin, so a stop the DP planner expanded (e.g. 8→11 days) reopens to 11d.; favorite/delete sit above it (z-20) as **siblings** (not nested) to keep valid interactive HTML. **+ New trip** and the empty-state "Plan a trip" CTA call `App.startNewPlan` (`startNewNonce` bump → nonce-guarded reset effect clears `selection`/step/`restoreSeed` + `clearPlanDraft()`), landing a **fresh Plan landing picker** (discards the in-progress draft, keeps saved snapshots) → `#plan`. Snapshots are **self-contained** (independent of Recents + rule data), so a saved trip stays viewable even if destinations change. Backup-recoverable via `BACKUP_KEYS`. |
 
 **MapView** is not a standalone route anymore — it stays mounted behind the UI and becomes visible for Cinematic mode.
@@ -155,8 +153,6 @@ App.tsx  (thin orchestrator — wires hooks to views)
 ├── Header (brand, desktop nav pills / mobile bottom tab bar, app actions only)
 ├── PlanView / MyTripsView
 ├── ItineraryCinematic (Plan overlay)
-├── ChatModal
-├── AiItineraryModal
 ├── SettingsModal
 └── MapView (hidden unless cinematic mode is active)
 ```
@@ -165,7 +161,7 @@ App.tsx  (thin orchestrator — wires hooks to views)
 
 ```
 src/components/
-  ai/       — AiItineraryModal, ChatModal, SettingsModal
+  settings/ — SettingsModal, GeneralSettings, SettingsNav, SettingsUI, StorageLocationCard
   country/  — ItineraryCinematic, cinematic/engine.ts (pure fly-through engine), cinematic/{CinematicOverview,CinematicControls,CinematicDayPanel,CinematicIntro,CinematicDone,CinematicPhotoCard,CinematicHeader} (pure phase/control/chrome leaves — reduced-motion summary, playback footer, city-phase day card, intro + done phases, map photo slideshow, title + route-trail header — extracted from the shell + unit-tested), itinerary/ItineraryView (shared day renderer, emerald/ivory), panel/CityCard, panel/PanelSection, panel/InfoSections, panel/MonthHeatmap, panel/ShareButton/shareText
   map/      — HoverCard and map internals
   shared/   — PillGroup, FilterChip, Tooltip, HomeCountrySelector, DevFlagPanel, ExperienceDropdown, AppInstallShare, FreTour, ConfirmDialog (useConfirm)
@@ -192,8 +188,6 @@ All state is hooks-based — no Redux, no context providers. `App.tsx` calls hoo
 |---|---|---|
 | `useCountryStore` | `src/hooks/useCountryStore.ts` | Country catalog, implicit Recents/MRU (`recordPlanned`), notes, reload, manifest enrichment |
 | `useSavedTrips` | `src/hooks/useSavedTrips.ts` | Saved-trip snapshot store (My Trips): upsert-by-route, favorite (by id), favorite-by-route-name (Plan wizard), remove, reload |
-| `useAiPlanStore` | `src/hooks/useAiPlanStore.ts` | Save/load/delete AI-generated plans (max 3 per route, keyed by route signature) |
-| `useChatSession` | `src/hooks/useChatSession.ts` | LLM chat state machine, token tracking, finalize flow |
 | `useCountryRule` | `src/hooks/useCountryRule.ts` | Lazy-loads consolidated country data from `data/rules/*.json` |
 | `usePersistedSet` | `src/hooks/usePersistedSet.ts` | Reusable `Set<string>` backed by localStorage |
 | `useHashView` | `src/hooks/useHashView.ts` | Hash-based URL routing for the 2 top-level views (`plan`/`trips`) |
@@ -244,7 +238,7 @@ The **`inSeed`** manifest flag still marks 5 richer seed entries (Japan, Thailan
 
 ### TypeScript types
 
-All in `src/types.ts`: `Country`, `CityEntry`, `CatalogEntry`, `TripBrief`, `ChatMessage`, `LLMProviderType`, `TokenUsage`, `LLMChatResult`, `BudgetBreakdown`, etc.
+Shared types in `src/core/types.ts` include `Country`, `CityEntry`, `CatalogEntry` and `BudgetBreakdown`; refinement/version types live beside their pure utilities.
 
 ---
 
@@ -285,33 +279,90 @@ The Plan landing owns browse-style filtering: an editorial hero over a search ro
 
 ## AI Planning Flow
 
-### Full trace: user click → saved plan
+### Default: keyless Google handoff
 
-```
-1. User clicks "AI plan" in the Plan wizard (Review)
-2. PlanView builds an AiPlanRequest from useReviewRoute (ordered stops + signature + totals + home + basis + scope unit nouns)
-3. App.handlePlanWithAi(request) builds the route-aware prompt via buildRoutePlanPrompt and opens ChatModal (autoSend=false)
-4. useChatSession manages the conversation
-5. Finalization extracts structured JSON via llmTransform
-6. App stamps result.destinationName = the route signature (tripSignature), so the plan keys by the whole ordered route
-7. AiItineraryModal displays one composed plan across the route, allows save/replace
-8. useAiPlanStore persists to localStorage, keyed by route signature (max 3 plans per route; N=1 == the single destination name, byte-identical)
-```
+`tripRefinement` (default true, premium) controls `review/useTripRefinement.tsx`,
+`TripVersionsBar` and `TripRefinementDialog`. Primary day `Ask AI` and secondary
+toolbar/Tools whole-trip `Ask AI` open a question-first staged assistant. The user
+opens a prefilled Google AI Mode query link containing the full context/template,
+pastes the response back, previews and
+explicitly accepts. Do not scrape Google, invent a no-auth consumer API/callback,
+ship provider secrets, or send itinerary data automatically. Disclose possible
+Google sign-in, URL/history exposure and the manual return step. Private trip notes are excluded.
+`buildRefinementGoogleUrl` uses `URLSearchParams` for `udm=50` and `q`; never
+concatenate unescaped questions into links or silently truncate the context.
+The 8,000-character encoded-URL guard is app policy, not a Google guarantee.
+Oversized requests visibly retain the copy/open fallback; ordinary requests must
+not access the clipboard. Keep manual prompt copying for Google prefill failures.
+Google controls availability and may ignore these undocumented URL parameters or
+return ordinary Search. This is navigation, not a supported consumer response API.
+Keep the empty version picker hidden. Preview proposed days in one readable
+column, with optional comparison and always-visible naming/acceptance controls.
+Use existing `PlanMenu` for the version picker (checked menu rows, not a native
+select). Preserve incompatible rows as aria-disabled and reject their activation.
+Keep version switching inline with Route order/Jump, not in a separate row;
+Manage versions belongs inside the picker. Bound/ellipsize the toolbar label
+without truncating saved names (60-character limit), menu rows or the accessible
+description. Return management focus to the picker (itinerary after final delete).
+Use shared `ui/PlanDialog`/`PlanDialogHeader` and its action/field skins for
+refinement, management and delete confirmation: mobile bottom drawers with the
+existing sheet grip/close controls, safe-area spacing and scrollable bodies;
+centered dialogs on desktop. Keep footer actions outside the scrolling content.
+`PlanMenu` uses `ModalShell` on mobile; do not register a duplicate Back handler
+there. Return focus to the trigger after a successful menu choice, retain the
+menu on failed selection, and preserve manager rename drafts across confirmation.
+`PlanDialog` handles non-mobile Back separately; keep that guard so an open
+assistant does not remain over a planner step changed by Back. Desktop menus
+must remain inside short/landscape viewports, treat their scrollbar as inside,
+and recompute placement when an open mobile sheet becomes a desktop popup.
+Keep `vh` fallbacks for dynamic viewport height and extra preview reading space.
 
-The AI planner reads the **same order-aware composed route** the Route Canvas / Share / PDF / Cinematic consume (`useReviewRoute`), so it plans exactly what's on screen. `buildRoutePlanPrompt` (pure, in `llmPrompts.ts`) is **scope-agnostic** — unit nouns come from the active `DestinationSource`, so a domestic route of states/cities reads correctly — and collapses to a clean single-destination brief at N=1. Route-keying reuses `tripSignature` (DRY with saved trips) and needs **no store schema change or migration**. Saving to Recents records **all** ordered stops. Currently wired from the Plan wizard only (not My Trips reopen).
+`core/utils/tripRefinement.ts` owns schema-1 response validation, exact
+request/day-label/global-day binding, prompt generation and immutable application.
+Only activities/logistics change; route structure is fixed and old estimates must
+be labelled. Reject invalid/mismatched responses before acceptance. Keep the
+displayed route-global labels in prompts/validation. Preserve
+`activitiesUseGlobalDays` when saving accepted text so Day references are not
+shifted twice; retain rich metadata on echoed/logistics-only days and reject
+no-op responses. Keep the
+generated `baseRoute` separate from selected `activeRoute`; never autosave a
+custom snapshot into System Trip. Render/header/Share/PDF must all read the same
+active route. Custom route order is snapshot-owned, joined by destination name;
+disable structural adjustments and rule-based Cinematic on custom versions.
 
-### LLM provider abstraction
+`core/utils/tripVersions.ts` and `hooks/useTripVersions.ts` validate/persist up to
+four named versions per scope/origin/party/sorted-destination set, plus selection.
+Never silently evict, overwrite corrupt raw data, or claim a failed write succeeded.
+The existing web storage adapter swallows quota exceptions: new writes need
+readback verification. Explicit updates check the previous version timestamp.
+Snapshots keep exact original labels for locale-independent structural
+compatibility; mismatched versions remain deletable without invalidating the
+whole store. Recompute compatibility before applying a snapshot; do not trust
+the stored fingerprint alone. Rename must not switch active versions.
+`refinementDraft.ts` stores a context-bound pending handoff for 24 hours, excluded
+from full backup; dismissal retains it and only explicit discard/successful
+acceptance clears it. Never restore dialog visibility on mount/refresh: only an
+explicit Ask AI action rehydrates matching context AND base-version draft content.
+Keep up to eight drafts independently without eviction, read the legacy singleton
+format and save only after edits. Accept/discard clears only its matching draft;
+opening a different day/trip must never erase another pending answer. Suggest
+unused custom names and restore the proposed new name when Update is unticked.
+Deleting the last version hides its picker; return focus to the stable itinerary
+region rather than the removed control. Manager/confirmation mode changes must
+retain unsaved names and re-arm mobile Back; preserve explicit in-dialog focus
+instead of letting ModalShell's delayed default focus steal it.
+Accepted snapshots are backed up.
+PDF cache identity must include activity contents, not merely totals/day count.
 
-`src/utils/ai/llmProvider.ts` — three providers behind a common `LLMProvider` interface:
-- `OpenAIProvider`
-- `ClaudeProvider`
-- `GeminiProvider`
-- `createProvider(type, apiKey)` factory function
-- All use direct browser `fetch` — no SDK dependencies
+Feature flags are capability seams, not secure entitlements. Future billing
+requires trusted enforcement. Keep free offline planning independent from AI.
+See DESIGN's keyless section for limits and storage semantics. Validate with
+single-worker bounded tests when conserving CPU/memory, and distinguish fixture
+browser responses from an actual live Google conversation in evidence.
 
-### Import/export
+### Retired AI boundary
 
-`src/utils/importParser.ts` supports direct JSON, structured day-by-day text parsing, and full conversation extraction. Shared ChatGPT/Claude links are fetched via `fetchChatLink()`.
+Provider keys, chat/finalization, generic conversation imports and the old plan store are removed. Do not reintroduce them. Settings lives in `components/settings/` and contains General/Backup only. Raw retired browser values remain inert and untouched; supported fields in old backups still restore. Feature overrides are allowlisted on read, export and restore. New automatic generation is a design only; see DESIGN's proposed managed-transport section. No Firebase dependency, deployment or billing is enabled.
 
 ---
 
@@ -328,9 +379,8 @@ All persistence uses `loadLS()` / `saveLS()` / `removeLS()` from `src/core/stora
 | `BUDGET_BASIS` | `tp_budget_basis` | Persisted global budget party size (`solo`/`couple`/`family4`) |
 | `SAVED_TRIPS` | `tp_saved_trips` | `SavedTrip[]` — saved-trip snapshots (My Trips) |
 | `FEATURES` | `tp_features` | `FeatureFlags` — feature flag overrides |
-| `LLM_KEYS` | `tp_llm_keys` | LLM API keys per provider |
-| `LLM_PROVIDER` | `tp_llm_provider` | Active LLM provider selection |
-| `AI_PLANS` | `tp_ai_plans` | `Record<string, SavedAiPlan[]>` — saved AI plans, keyed by route signature |
+| `TRIP_VERSIONS` | `tp_trip_versions` | Validated schema-1 custom snapshots and active selection; four per trip identity |
+| `REFINEMENT_DRAFT` | `tp_refinement_draft` | Pending keyless handoff; 24-hour TTL, excluded from backups |
 | `LAST_BACKUP` | `tp_last_backup` | ISO timestamp of last backup |
 | `BACKUP_FREQUENCY` | `tp_backup_frequency` | Reminder cadence |
 | `BACKUP_SCHEDULE` | `tp_backup_schedule` | Backup scheduling metadata |
@@ -347,17 +397,18 @@ No server sync — refresh survival is purely localStorage. `tp_my_list` now sto
 
 **Schema migrations** (`src/core/migrations.ts`): `runMigrations()` runs once in `main.tsx` before any hook reads storage. Current `SCHEMA_VERSION` is **3**; the v2 migration deletes the legacy country-level `tp_visited` and `tp_favorites` keys, and the v3 migration clears the legacy `tp_my_list` so the reused key starts as an honest empty Recents ledger. Bump the version and append an ordered `MIGRATIONS` entry to evolve a persisted shape. The runner never throws so a bad migration can't block boot.
 
-**Platform-aware backup targets** (`src/core/platform/`): auto-backup is routed to a capability-based target so data is findable + restorable per device. `detectPlatformProfile(env)` is pure (OS/form-factor/surface + capability flags); `resolvePlatformDefaults()` picks a `BackupTargetKind` (`filesystem` for desktop with File System Access → `opfs` for mobile → `download` fallback). Adapters implement `BackupTargetPort` (`write`/`readLatest`/`configure`/`location`); every persistent target stores data inside a dedicated `Roamwise/` app folder (created if absent, shared via `adapters/backup/appDir.ts`) as a stable `roamwise-backup-latest.json`, so backups are grouped and re-readable. The filesystem adapter persists a picked `FileSystemDirectoryHandle` in IndexedDB (`handleStore.ts`) and re-verifies read/write permission. `backup.ts` exposes `backupToTarget()`, `autoBackupToTargetIfOverdue()`, `restoreFromTarget()`, `canAutoImport()`, `hasAnyLocalData()`, and target-kind override helpers. Its `BACKUP_KEYS` set (each shape-validated on restore) covers all recoverable trip data — Recents (`tp_my_list`), customs + tombstones, home country, **budget basis (party size)**, **saved trips (My Trips, including saved-trip favorites)**, feature flags, LLM provider, and saved AI plans — but never the sensitive `LLM_KEYS`; saved trips thus re-appear in My Trips on restore. On mount `App.tsx` backs up overdue data, or — on a fresh device with no local data — **offers** (never silently applies) a restore from the target. Settings → Backup surfaces the active location via `StorageLocationCard`.
+**Platform-aware backup targets** (`src/core/platform/`): auto-backup is routed to a capability-based target so data is findable + restorable per device. `detectPlatformProfile(env)` is pure (OS/form-factor/surface + capability flags); `resolvePlatformDefaults()` picks a `BackupTargetKind` (`filesystem` for desktop with File System Access → `opfs` for mobile → `download` fallback). Adapters implement `BackupTargetPort` (`write`/`readLatest`/`configure`/`location`); every persistent target stores data inside a dedicated `Roamwise/` app folder (created if absent, shared via `adapters/backup/appDir.ts`) as a stable `roamwise-backup-latest.json`, so backups are grouped and re-readable. The filesystem adapter persists a picked `FileSystemDirectoryHandle` in IndexedDB (`handleStore.ts`) and re-verifies read/write permission. `backup.ts` exposes `backupToTarget()`, `autoBackupToTargetIfOverdue()`, `restoreFromTarget()`, `canAutoImport()`, `hasAnyLocalData()`, and target-kind override helpers. Its `BACKUP_KEYS` set (each shape-validated on restore) covers all recoverable trip data — Recents (`tp_my_list`), customs + tombstones, home country, **budget basis (party size)**, **saved trips (My Trips, including saved-trip favorites)**, feature flags and accepted custom versions — but never temporary refinement drafts or retired provider data; saved trips thus re-appear in My Trips on restore. On mount `App.tsx` backs up overdue data, or — on a fresh device with no local data — **offers** (never silently applies) a restore from the target. Settings → Backup surfaces the active location via `StorageLocationCard`.
 
 ---
 
 ## Performance
 
+- **Code splitting**: Plan, Settings, Cinematic and the first-run tour are lazy-loaded; retired chat/provider/result chunks are not shipped. Run the production build for current sizes.
+
 - **Lazy loading**: `data/rules/` contains 199 JSON files total (198 country chunks + `index.json`), loaded on demand via `import.meta.glob`
-- **Code-splitting**: Heavy modals/overlays (`ChatModal`, `ItineraryCinematic`, `SettingsModal`, `AiItineraryModal`, `FreTour`) are lazy-loaded via `React.lazy()` + `Suspense`, moving ~123 KB out of the initial bundle
 - **Idle-time enrichment**: Seed country data enriches in `requestIdleCallback` chunks of 10, so the first paint renders instantly with minimal seed data and cards progressively hydrate
 - **Module-level caching**: `useCountryRule` keeps each country loaded at most once per session
-- **Memoization**: `useMemo` is used across `App.tsx`, `useCountryStore`, `MyTripsView`, Plan Route Canvas derivations, and itinerary day grouping
+- **Memoization**: `useMemo` is used across `useCountryStore`, `MyTripsView`, Plan Route Canvas derivations, and itinerary day grouping
 - **Stale update guards**: `useCountryRule` prevents stale async updates when selection changes rapidly
 - **No virtualization**: acceptable at current scale (~200 destinations)
 - **Wiki image caching**: `getWikiImage()` memoizes Wikimedia lookups
@@ -366,7 +417,7 @@ No server sync — refresh survival is purely localStorage. `tp_my_list` now sto
 
 ## Security
 
-- **LLM API keys** live in localStorage and are sent directly to provider APIs from the browser
+- **No provider-key workflow** remains; retired browser values are never read or sent. Future Gemini transport must not ship a private credential.
 - **HTML sanitization**: `pdfExport.ts` escapes HTML before injecting into the print iframe
 - **No innerHTML sinks in imperative DOM**: MapView markers use `textContent`/`replaceChildren`; cinematic vehicle SVGs are built via `buildVehicleSvgNode` (DOMParser + cached node clone) in `utils/vehicleMarkers.ts`, not `innerHTML`
 - **Validation**: transformed/imported AI output is shape-checked before use
@@ -436,7 +487,7 @@ System in `src/core/featureFlags.ts`. Stored in `tp_features` localStorage key.
 | Flag | Default | Tier | Description |
 |---|---|---|---|
 | `paidFeatures` | `true` | system | Master gate — enables premium features |
-| `llmPlanning` | `true` | paid | AI trip planning flow |
+| `tripRefinement` | `true` | paid | Keyless Google handoff, validated preview and custom versions |
 | `pdfExport` | `true` | paid | Export itineraries as PDF |
 | `searchableHomeCountry` | `false` | free | Searchable home-country dropdown |
 | `multiCountryPlanning` | `true` | free | Multi-country planning on `#plan` (multi-select picker + tray, up to `MAX_TRIP_UNITS`=4); enabled by default. Wizard surfaces mold from the selection via the `DestinationSource` seam |
@@ -493,7 +544,7 @@ Hash-based, no library. `AppView = "plan" | "trips"` and `VALID_VIEWS = ["plan",
 |---|---|
 | **Single Responsibility** | Each hook owns one domain; each util file does one thing |
 | **Open/Closed** | Extend via new rule JSON updates, feature flags, or view components rather than unrelated API churn |
-| **Liskov Substitution** | All LLM providers must remain swappable behind the same interface |
+| **Liskov Substitution** | Destination sources and storage/backup adapters honor their shared contracts |
 | **Interface Segregation** | Components receive only the props they need |
 | **Dependency Inversion** | Views depend on hooks/util APIs, not directly on localStorage or raw JSON |
 

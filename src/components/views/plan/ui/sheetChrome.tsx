@@ -1,3 +1,5 @@
+import type { Ref } from "react";
+
 /**
  * Shared bottom-sheet / drawer chrome atoms, so every Plan overlay (the workspace
  * "Insights" and "Tools" sheets, PlanPopover, PlanMenu, PlanFilters, the city
@@ -22,13 +24,16 @@ export function SheetCloseButton({
   onClick,
   label = "Close",
   className = "",
+  buttonRef,
 }: {
   onClick: () => void;
   label?: string;
   className?: string;
+  buttonRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={onClick}
       aria-label={label}

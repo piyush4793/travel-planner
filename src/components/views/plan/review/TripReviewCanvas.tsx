@@ -68,8 +68,11 @@ type Props = {
    * only pins it at the card foot on desktop; below `lg` the shell renders it.
    */
   toolbar: ReactNode;
+  versionControls?: ReactNode;
   /** Scope-aware flag resolver (domestic stops read the home-country flag). */
   flagFor?: (name: string) => string;
+  readOnly?: boolean;
+  onRefineDay?: (day: number) => void;
 };
 
 type SegmentBlockProps = {
@@ -84,6 +87,8 @@ type SegmentBlockProps = {
   collapsed: boolean;
   onToggleCollapsed: () => void;
   flagFor: (name: string) => string;
+  readOnly?: boolean;
+  onRefineDay?: (day: number) => void;
 };
 
 function SegmentBlock({
@@ -97,6 +102,8 @@ function SegmentBlock({
   collapsed,
   onToggleCollapsed,
   flagFor,
+  readOnly,
+  onRefineDay,
 }: SegmentBlockProps) {
   const [adjusting, setAdjusting] = useState(false);
   const planCities = extractPlanCities(segment.plan.days);
@@ -170,7 +177,7 @@ function SegmentBlock({
               {isAnchor && total > 1 && <span className="sr-only"> — anchor stop</span>}
             </h3>
 
-            <button
+            {!readOnly && <button
               type="button"
               onClick={() => setAdjusting(true)}
               aria-haspopup="dialog"
@@ -178,7 +185,7 @@ function SegmentBlock({
               className="focus-ring-emerald pointer-events-auto flex min-h-[32px] shrink-0 items-center gap-1 rounded-full border border-brand-300 bg-surface-1 px-2.5 py-1 text-[11px] font-semibold text-brand-800 transition-colors hover:bg-brand-100"
             >
               <span aria-hidden="true">✏️</span> {segment.plan.days.length}d
-            </button>
+            </button>}
 
             {/* Decorative collapse indicator — the full-bleed button above owns the
                 interaction and the a11y semantics, so this is hidden from the a11y
@@ -242,7 +249,7 @@ function SegmentBlock({
         </button>
       ) : (
         <div id={bodyId} className="mx-3 mb-1 rounded-b-2xl border border-t-0 border-line bg-surface-2 py-3">
-          <ItineraryView plan={displayPlan} rule={segment.rule} country={segment.name} />
+          <ItineraryView plan={displayPlan} rule={segment.rule} country={segment.name} customVersion={readOnly} onRefineDay={onRefineDay ? (day) => onRefineDay(dayStart + day - 1) : undefined} />
         </div>
       )}
     </section>
@@ -269,7 +276,10 @@ function TripReviewCanvasInner({
   onAutoArrange,
   canAutoArrange,
   toolbar,
+  versionControls,
   flagFor = getCountryFlag,
+  readOnly,
+  onRefineDay,
 }: Props) {
   // Anchor opens by default; the rest fold. An explicit toggle overrides per stop,
   // reset whenever the route identity or the anchor changes.
@@ -319,19 +329,20 @@ function TripReviewCanvasInner({
   const pinToolbar = useBreakpoint() === "desktop";
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-line bg-surface-1 shadow-[0_1px_3px_rgba(20,40,30,0.05)]">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface-1 shadow-[0_1px_3px_rgba(20,40,30,0.05)]">
       {/* Trip-level toolbar — route order + jump-to-city on one row, so each
           stop header stays uncluttered. The bar is pinned above the scroll area
           (Jump is always reachable). Party size + route label live in the
           persistent header (no duplicate summary band). */}
       <RouteLeversBar
-        stops={leverStops}
+        stops={readOnly ? [] : leverStops}
         anchorName={anchorName}
         onSetAnchor={onSetAnchor}
         onReorder={onReorder}
         onAutoArrange={onAutoArrange}
         canAutoArrange={canAutoArrange}
         flagFor={flagFor}
+        controls={versionControls}
       >
         <PlanCityJumpNav sections={sections} onJump={handleJump} embedded flagFor={flagFor} />
       </RouteLeversBar>
@@ -354,6 +365,8 @@ function TripReviewCanvasInner({
               collapsed={isCollapsed(segment.name)}
               onToggleCollapsed={() => toggle(segment.name)}
               flagFor={flagFor}
+              readOnly={readOnly}
+              onRefineDay={onRefineDay}
             />
           );
         })}

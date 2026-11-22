@@ -11,6 +11,7 @@ type Props = {
   plan: TripPlan;
   /** Per-stop breakdown so the shared PDF renders per-country sections. */
   routeStops?: PdfRouteStop[];
+  includeActivities?: boolean;
 };
 
 /**
@@ -23,8 +24,8 @@ type Props = {
  * icon + label on desktop. Reads the same order-aware composed plan the workspace
  * renders, so the shared PDF always matches the on-screen route order.
  */
-export default function PlanShareButton({ country, homeCountry, plan, routeStops }: Props) {
-  const { share, prefetch, status } = useItineraryShare(country, homeCountry, plan, routeStops);
+export default function PlanShareButton({ country, homeCountry, plan, routeStops, includeActivities }: Props) {
+  const { share, prefetch, status } = useItineraryShare(country, homeCountry, plan, routeStops, includeActivities);
   const label = status === "working" ? "…" : status === "copied" ? "Copied!" : "Share";
   const icon = status === "working" ? "⏳" : status === "copied" ? "✓" : "📤";
 

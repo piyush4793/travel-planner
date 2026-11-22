@@ -1,5 +1,4 @@
 import { memo, type ReactNode } from "react";
-import { useBreakpoint } from "@/hooks/useBreakpoint";
 import PlanPopover from "../ui/PlanPopover";
 import RouteOrderEditor from "./RouteOrderEditor";
 
@@ -22,6 +21,7 @@ type Props = {
   /** Inline controls rendered on the same row, right after "Route order"
    *  (e.g. the compact "Jump to city" dropdown) so the toolbar stays one line. */
   children?: ReactNode;
+  controls?: ReactNode;
 };
 
 const TRIGGER =
@@ -41,14 +41,12 @@ const TRIGGER =
  * band. The popover opens through the shared {@link PlanPopover} (anchored
  * desktop, bottom-sheet mobile).
  */
-function RouteLeversBarInner({ stops, anchorName, onSetAnchor, onReorder, onAutoArrange, canAutoArrange, flagFor, children }: Props) {
-  // "Route order" → "Route" on mobile so the levers stay a single row at 375px.
-  const compact = useBreakpoint() === "mobile";
+function RouteLeversBarInner({ stops, anchorName, onSetAnchor, onReorder, onAutoArrange, canAutoArrange, flagFor, children, controls }: Props) {
   // A single-stop route has nothing to reorder or anchor — mold the lever away so
   // N=1 Review never shows an inert "Route order 1" control.
   const showRouteOrder = stops.length >= 2;
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-surface-3 bg-surface-1 px-4 py-1.5">
+    <div role="group" aria-label="Itinerary controls" className="flex min-w-0 items-center gap-1.5 border-b border-surface-3 bg-surface-1 px-3 py-1.5 md:px-4">
       {showRouteOrder && (
         <PlanPopover
           title="Route order"
@@ -58,8 +56,8 @@ function RouteLeversBarInner({ stops, anchorName, onSetAnchor, onReorder, onAuto
           triggerClassName={TRIGGER}
           triggerLabel={
             <>
-              <span aria-hidden="true">🧭</span> {compact ? "Route" : "Route order"}
-              <span className="rounded-full bg-brand-100 px-1.5 text-[10px] font-bold text-brand-700">{stops.length}</span>
+              <span aria-hidden="true" className="hidden md:inline">🧭</span> Route order
+              <span className="hidden rounded-full bg-brand-100 px-1.5 text-[10px] font-bold text-brand-700 md:inline">{stops.length}</span>
             </>
           }
         >
@@ -77,7 +75,8 @@ function RouteLeversBarInner({ stops, anchorName, onSetAnchor, onReorder, onAuto
         </PlanPopover>
       )}
 
-      {children}
+      <div className="min-w-0 flex-1 [&>button]:max-w-full">{children}</div>
+      {controls}
     </div>
   );
 }

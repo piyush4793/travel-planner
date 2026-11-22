@@ -174,7 +174,7 @@ function PlanWorkspaceShellInner({ center, shape, context, nav, actions }: Props
               onClick={() => setSheet(ACTIONS_KEY)}
               aria-haspopup="dialog"
               aria-expanded={actionsOpen}
-              aria-label="Tools — PDF export, AI plan, cinematic"
+              aria-label="Tools — PDF export, Ask AI, cinematic"
               className="focus-ring-emerald flex min-w-0 flex-1 items-center justify-center gap-1.5 truncate px-2 text-xs font-bold text-ink-1 transition-colors first:rounded-l-full last:rounded-r-full hover:bg-surface-2"
             >
               Tools
@@ -208,7 +208,7 @@ function PlanWorkspaceShellInner({ center, shape, context, nav, actions }: Props
         <div
           className="min-h-0 flex-1 overflow-y-auto px-3 py-3"
           // Every "Tools" action either opens a full-screen overlay (Cinematic),
-          // a modal (AI plan), or a print flow (PDF) — in all cases the sheet
+          // a modal (Ask AI), or a print flow (PDF) — in all cases the sheet
           // should get out of the way once tapped. Delegated so the shared
           // toolbar node needs no sheet-awareness. Scoped to the actions sheet;
           // reference rails keep their own controls (accordions, notes, filters).

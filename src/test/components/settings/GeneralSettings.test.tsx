@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { vi } from "vitest";
-import GeneralSettings from "@/components/ai/settings/GeneralSettings.tsx";
+import GeneralSettings from "@/components/settings/GeneralSettings.tsx";
 
 vi.mock("@/core/featureFlags.ts", () => ({ isEnabled: () => false }));
 

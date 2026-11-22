@@ -31,6 +31,8 @@ export type HotelStay = {
 export type DayEntry = {
   label: string;
   activities: string[];
+  /** Accepted custom activities already refer to the complete route's day numbers. */
+  activitiesUseGlobalDays?: boolean;
   theme?: string;
   hotels?: string[];
   /** Overall day tempo — "relaxed" | "moderate" | "packed" (rule-backed only). */
@@ -107,7 +109,7 @@ export function shiftPlanDays(days: DayEntry[], offset: number): DayEntry[] {
   return days.map((d) => ({
     ...d,
     label: shiftDayNumbers(d.label, offset),
-    activities: d.activities.map((a) => shiftDayNumbers(a, offset)),
+    activities: d.activitiesUseGlobalDays ? d.activities : d.activities.map((a) => shiftDayNumbers(a, offset)),
     details: d.details?.map((det) => ({ ...det, name: shiftDayNumbers(det.name, offset) })),
   }));
 }
@@ -628,7 +630,7 @@ export function composeTripPlan(segments: TripSegment[], basis: BudgetBasis): Tr
     costPerPerson: costRange(low, high),
     days,
     note: `A ${segments.length}-stop route: ${route}.`,
-    warning: warnings.length > 0 ? warnings.join(" ") : undefined,
+    warning: warnings.length > 0 ? [...new Set(warnings)].join(" ") : undefined,
     costBasis: basis,
   };
 }

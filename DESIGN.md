@@ -44,28 +44,21 @@ src/
 │   ├── hooks/
 │   │   ├── useCountryStore.ts     # Country catalog, Recents/MRU, seed + lazy enrichment
 │   │   ├── useSavedTrips.ts       # Saved-trip snapshot store (My Trips)
-│   │   ├── useAiPlanStore.ts      # AI plan persistence (max 3 per route, keyed by route signature)
 │   │   └── usePersistedSet.ts     # Reusable Set<string> + storage persistence
 │   ├── data/
 │   │   ├── itineraryRules.ts      # Rule-backed itinerary types/data
 │   │   └── consolidatedCountry.ts # Lazy country-rule loader shared by hooks
 │   └── utils/
 │       ├── savedTrips.ts          # Saved-trip snapshot types + pure builder
-│       ├── ai/
-│       │   ├── llmPrompts.ts      # System prompts + context condensation
-│       │   ├── llmSettings.ts     # LLM key/provider persistence helpers
-│       │   └── llmTransform.ts    # LLM JSON → TripPlan extraction + validation
 │       ├── tripPlans.ts           # Itinerary generation (rule engine + generic)
 │       ├── citySelection.ts       # DP city selection + day allocation (bounded knapsack)
 │       ├── filterLogic.ts         # Pure filter functions (budget/experience)
 │       ├── monthFit.ts            # Plan landing month-fit ranking (best → neutral → avoid)
 │       ├── transport.ts           # TransportType enum, emoji map, detection
 │       ├── googleMapsRoute.ts     # Google Maps Directions URL builder
-│       ├── planDiff.ts            # Plan summary + diff labels
 │       └── months.ts              # Month constants
 │
 ├── hooks/                         # Web/browser hooks
-│   ├── useChatSession.ts          # LLM chat state machine
 │   ├── useCountryRule.ts          # React wrapper around consolidated-country loader
 │   ├── useHashView.ts             # Hash-based routing
 │   ├── useBreakpoint.ts           # Reactive breakpoint (mobile/tablet/desktop)
@@ -74,13 +67,10 @@ src/
 │   ├── useItineraryShare.ts       # Country/itinerary share (native PDF file → text → clipboard)
 │
 ├── utils/                         # Web/browser utilities
-│   ├── ai/
-│   │   └── llmProvider.ts         # LLM provider abstraction (OpenAI/Claude/Gemini)
 │   ├── pdfExport.ts               # Print-to-PDF via hidden iframe (mobile: new tab); emerald/serif theme; brand logo letterhead; multi-stop section bands with per-country practical notes; emoji flags + icons in header/section titles; footer "Plan your own trip" app link. Also exports buildItineraryHtml() — the single source-of-truth itinerary document reused by the Share PDF
 │   ├── pdfModel.ts                # Pure shared model both PDF paths consume: slices composed days into per-stop sections carrying each stop's own note + diet block (scope-agnostic, unbounded)
 │   ├── pdfDocument.ts             # Styled PDF Blob for native file share (lazy chunk): rasterises the SAME buildItineraryHtml() the Export path prints via html2canvas → jsPDF addImage, so the shared PDF is pixel-identical to Export; paginate() breaks pages at card boundaries so a day/section/notes card never splits across a page (a card taller than a page is hard-split). Trade-off: rasterised text isn't selectable/searchable
 │   ├── brandLogo.ts              # Roamwise brand mark (src/assets/brandMark.png) as an inlined base64 data URL for the PDF letterhead; force-inlined by vite.config assetsInlineLimit (Vite 5 has no ?inline query)
-│   ├── importParser.ts            # Multi-strategy text/link plan parser
 │   ├── wikiImages.ts              # Wikimedia Commons image fetch + cache
 │   ├── vehicleMarkers.ts          # Cinematic vehicle SVG assets + DOMParser-based node builder (no innerHTML)
 │   ├── mapMarkers.ts              # Pure MapView marker element + hover-geometry helpers (unit-tested)
@@ -105,15 +95,12 @@ src/
 │   │   │   └── engine.ts          # Pure fly-through engine: path/bezier/bearing math, city-stop grouping, marker builders, rAF loop (unit-tested)
 │   │   ├── itinerary/ItineraryView.tsx # Shared day renderer
 │   │   └── panel/                # Surviving Plan rail atoms: CityCard, PanelSection, InfoSections, MonthHeatmap, ShareButton/shareText
-│   ├── ai/
-│   │   ├── ChatModal.tsx          # LLM chat + import interface
-│   │   ├── AiItineraryModal.tsx   # AI-generated itinerary display
-│   │   ├── SettingsModal.tsx      # Sidebar-nav settings shell (General / AI / Backup)
-│   │   └── settings/
-│   │       ├── SettingsNav.tsx    # Responsive tablist rail (vertical desktop / scroll mobile)
-│   │       ├── GeneralSettings.tsx # Home country + default budget basis + About
-│   │       ├── ProviderPicker.tsx # Visual radiogroup LLM provider picker (cards)
-│   │       └── SettingsUI.tsx     # Shared primitives: SectionCard / StatusBanner / FieldLabel
+│   ├── settings/
+│   │   ├── SettingsModal.tsx      # Settings shell: General / Backup only
+│   │   ├── SettingsNav.tsx        # Responsive keyboard-accessible tablist
+│   │   ├── GeneralSettings.tsx    # Home country + default budget basis + About
+│   │   ├── StorageLocationCard.tsx # Platform backup destination
+│   │   └── SettingsUI.tsx         # SectionCard / StatusBanner / FieldLabel
 │   ├── map/
 │   │   └── HoverCard.tsx          # Wikipedia photo card on map hover
 │   └── shared/
@@ -155,8 +142,6 @@ public/
 |---|---|
 | `useCountryStore` | Country catalog, implicit Recents/MRU (`recordPlanned`), notes, reload, and lazy enrichment |
 | `useSavedTrips` | Saved-trip snapshot store (My Trips): upsert by route, favorite, remove |
-| `useAiPlanStore` | AI plan persistence (save/replace/compare) |
-| `useChatSession` | LLM chat state machine (messages, finalize, tokens) |
 | `useCountryRule` | Lazy-loading and caching consolidated per-country rule JSON |
 | `usePersistedSet` | Reusable `Set<string>` + localStorage (DRY); reconciles cross-tab via `storage` events |
 | `useHashView` | URL hash routing |
@@ -229,7 +214,7 @@ Two-tier gating lives in `src/core/featureFlags.ts`. Paid features require both 
 | Flag | Default | Tier | Description |
 |---|---|---|---|
 | `paidFeatures` | `true` | system | Master gate for premium features |
-| `llmPlanning` | `true` | paid | AI trip planning flow |
+| `tripRefinement` | `true` | paid | Keyless Google web handoff and four custom versions |
 | `pdfExport` | `true` | paid | PDF export from itinerary views |
 | `searchableHomeCountry` | `false` | free | Searchable home-country picker |
 | `multiCountryPlanning` | `true` | free | Multi-select destination picker + trip tray on `#plan` (up to `MAX_TRIP_UNITS`); enabled by default |
@@ -242,7 +227,7 @@ One-way planning funnel and the app's primary planning surface. Lives in `src/co
 - **Header actions**: the wizard header carries route identity, stats, the active party-size basis, the Plan share action, and the saved-trip ★ favorite control. The redundant duration·cost chip is hidden on the Review step because `PlanTripHeader` already carries days·cost.
 - **Unified Review workspace** (`TripReviewWorkspace` → `TripReviewCanvas` + `TripContextRail`, laid out by the shared `PlanWorkspaceShell`): the "Your trip" step is **one path for single- and multi-country trips**. It normalises the primary funnel (`usePlanBuilder`) + each additional stop (`useTripPlanner`) into one ordered `ReviewSegment[]`, folds them into a single plan (`composeTripPlan`, **N=1 byte-identical**), and lays out a **segmented composed itinerary** in the centre beside a trip-level **"Insights"** rail (`TripContextRail`). Each stop is shaped **inline** via its own ✏️ Adjust drawer (`SegmentAdjustDrawer`) — there is no separate Shape rail. On **desktop** the rail renders inline and collapses to a slim reopen tab (state persisted to `LS_KEYS.PLAN_UI`); on **tablet/mobile** the itinerary fills the screen and the rail opens as a bottom-sheet drawer from a sticky "Insights" bar (`useBackDismiss` + Escape close). Editing a stop's levers regenerates the composed plan live, so the traveller never steps back through the funnel. At N=1 the reorder/anchor levers mold away and the single itinerary renders full-width with one reference rail (full detail in the multi-country section below).
 - **Step navigation & Back** (`PlanView`): a labeled, tappable **stepper** (`Basics · Places · Review`) in the header is the back affordance — tap an earlier step to revisit it (no "Step N of M" caption). Device/gesture **Back walks one step at a time** before leaving `#plan`, via a **persistent** `useBackDismiss` guard (a single `open` window spanning multiple dismissable levels that re-arms its history sentinel each Back). Rail drawers register on top, so Back dismisses an open drawer first, then steps. **On mobile the header compacts** (`PlanTripHeader` via `useBreakpoint`): first-stop-only route title + **+N** pill (full route in the `aria-label`), an **icon-only** basis control (`BasisMenu iconOnly`), and the **stepper is hidden on the Review canvas** (`hideStepperOnCompact`) to maximise itinerary space. The review footer is hidden below `lg`, so the workspace's mobile bottom bar (`PlanWorkspaceShell` `nav`) owns the wizard nav there as **one unified segmented toolbar** (a single rounded-full bar with hairline `divide-x` dividers — flanking `← Back` / `＋ Plan another` icon cells frame two labelled action cells — so it reads as a cohesive bar echoing the app tab bar below, not four mismatched floating buttons): `← Back` · a **Insights** cell (the `TripContextRail` bottom-sheet) · a **Tools** cell (the PDF/AI/Cinematic toolbar bottom-sheet) · `＋ Plan another`. The two middle cells share one `text-ink-1` weight and were renamed from the vague "Good to know"/"⋯ More" to content-indicating **Insights** / **Tools**. The primary **📤 Share** lives in the header (`PlanShareButton`, left of the ★ favourite) so it is never buried. Route Canvas levers shorten on mobile too (`Route`, `Jump`; aria-labels unchanged).
-- **Itinerary actions** (`ItineraryToolbar`, built in `TripReviewWorkspace`): a single **slim, low-emphasis secondary action toolbar** (icon + tiny label ghost buttons, evenly distributed — matching the app's icon-control convention, not a wall of CTAs) with **🎬 Cinematic** (shown when the wizard is given a `mainMapRef` and the composed route has ≥2 mappable stops), **📄 PDF** (gated by `pdfExport`) and **✨ AI plan** (gated by `llmPlanning`), each control self-gated by capability/flag (the bar renders nothing when none is available). The primary **📤 Share** action is **promoted to the wizard header** (`PlanShareButton`, left of the ★ favourite) so it is never buried; it reads the same **order-aware composed plan** the canvas renders (via the shared `useReviewRoute` hook — see below), so a reordered route shares exactly what's on screen. The secondary toolbar node is built once and handed to **both** surfaces so it renders exactly once per breakpoint: on **desktop** the `TripReviewCanvas` pins it as a foot below the itinerary (`pinToolbar = useBreakpoint() === "desktop"`); on **tablet/mobile** it moves into a neutral **"Tools" bottom-sheet** (`PlanWorkspaceShell` `actions` prop) opened from the mobile bottom bar — reusing the same bottom-sheet pattern as the "Insights" rail. Cinematic now works for **single- and multi-country** Plan routes (see the scope-agnostic cinematic route model below).
+- **Itinerary actions** (`ItineraryToolbar`, built in `TripReviewWorkspace`): a single **slim, low-emphasis secondary action toolbar** (icon + tiny label ghost buttons, evenly distributed — matching the app's icon-control convention, not a wall of CTAs) with **🎬 Cinematic** (shown when the wizard is given a `mainMapRef` and the composed route has ≥2 mappable stops), **📄 PDF** (gated by `pdfExport`) and **Ask AI** (gated by `tripRefinement`), each control self-gated by capability/flag (the bar renders nothing when none is available). The primary **📤 Share** action is **promoted to the wizard header** (`PlanShareButton`, left of the ★ favourite) so it is never buried; it reads the same **order-aware composed plan** the canvas renders (via the shared `useReviewRoute` hook — see below), so a reordered route shares exactly what's on screen. The secondary toolbar node is built once and handed to **both** surfaces so it renders exactly once per breakpoint: on **desktop** the `TripReviewCanvas` pins it as a foot below the itinerary (`pinToolbar = useBreakpoint() === "desktop"`); on **tablet/mobile** it moves into a neutral **"Tools" bottom-sheet** (`PlanWorkspaceShell` `actions` prop) opened from the mobile bottom bar — reusing the same bottom-sheet pattern as the "Insights" rail. Cinematic now works for **single- and multi-country** Plan routes (see the scope-agnostic cinematic route model below).
 - **`useReviewRoute`** (`src/components/views/plan/review/useReviewRoute.ts`): the order-aware composed route is owned by one hook (in `PlanView`), not buried inside the workspace, so **both** the header Share and the `TripReviewWorkspace` read the *same* model. It normalises the primary funnel + each additional stop into one ordered `ReviewSegment[]`, owns the visit `order` + `anchorName` display layers and all derivations (`orderedSegments`/`orderedCountries`/`orderedComposed`/`perCountryCost`/`routeStops`/`cinematicRoute`/`canCinematic`/`reorderStop`/`autoArrange`), and returns safe empty defaults on non-Review steps (`composeTripPlan([])` is empty-safe) so it obeys the rules of hooks. `TripReviewWorkspace` is now presentational (takes the `route` object).
 - **Unified sheet chrome** (`sheetChrome.tsx`): every Plan overlay (`PlanWorkspaceShell` "Insights" / "Tools" sheets, `PlanPopover`, `PlanMenu`, `PlanFilters`, `PlanCityJumpNav`, and the `SegmentAdjustDrawer`) shares two atoms — **`SheetGrip`** (an emerald-tint band so the sheet colour reaches the rounded top edge) and **`SheetCloseButton`** (a crisp round **SVG ✕**), so all drawers read as one family; mobile sheet radius is unified to `rounded-t-3xl`.
 - **Rail Notes** (`PlanNotesSection`, in `TripContextRail`): destination-notes behaviour (400ms debounce + blur flush, 4,000-char cap, "✓ Saved" flash) in the luxury theme; re-seeds on destination change; only renders when `onSaveNotes` is wired (i.e. `App` passed `store.updateNotes`). Has a header row ("Auto-saved as you type" + an **Expand** button) — the header gives the focus outline top-clearance so it isn't clipped by `RailSection`'s `overflow-hidden` — and an **expand-to-fullscreen** editor (bottom-sheet on mobile, centered dialog on `sm+`, Escape/backdrop/× to close) that shares the same value + handlers.
@@ -268,7 +253,6 @@ One-way planning funnel and the app's primary planning surface. Lives in `src/co
   - **Shared itinerary atoms**: `ItineraryToolbar` (Share/Cinematic/PDF/AI, each control self-gated by capability/flag) is extracted so the toolbar reads identically wherever it renders (DRY). `TripReviewCanvas` reuses the toolbar; there is no separate "back to top" control because the `RouteLeversBar` (with its inline Jump) is pinned above the itinerary scroll area on every breakpoint, so Jump is always reachable. Authoritative days·cost·places live once in `PlanTripHeader`, so no summary band repeats them.
   - **Unified `PlanTripHeader`**: the persistent Plan-journey header (a subtle leading **scope marker** — 🏠 {home country} for domestic / 🌍 International, role=img with an accessible label, no pill — + eyebrow + route identity with a single-name style badge or a multi-stop `+N` overflow pill, a slotted **Save-trip** control, and the labeled tappable stepper that doubles as back-nav) is one component shared across Basics/Places/Review, so the header reads consistently at every step. It molds to the selection (single name vs ordered route) and **sizes to each step via a `width` prop** (`narrow`/`wide`/`review`) so the header aligns to the step body (Basics + Places share `wide`/`max-w-5xl`; Review is the wide breakout). On Places/Review it also carries a **progressive stats strip** (whole-route days · places · countries · budget, computed from the composed plan) and a single **"who's going" basis pill** (`BasisMenu`, light variant), and on multi-stop Places it hosts the **country switcher** (`PlanCountrySwitcher`) as its `identitySlot` — so identity/stats/basis render once in the header (Places hosts its stats via this header, not a per-step dark card). The header stays layout-only: the save control is slotted in (`saveSlot`), keeping save logic in `PlanView`.
   - **`TripSaveBar`** (header cluster, Review only): saving a trip is fully **decoupled from any destination-list mutation** — the wizard **auto-saves the composed trip to My Trips** the moment the traveller reaches Review (and keeps it fresh as they tune it), via a content-signature-guarded effect (`onSaveTrip`, wired in `App.tsx` to `useSavedTrips.upsert`). `TripSaveBar` is now a **single refined ★ Favourite icon toggle** rendered in the `PlanTripHeader` top-right cluster beside the who's-going basis pill, styled to match the header's other circular icon controls. Save confirmation is **transient + first-run**: a one-time **`PlanReviewReveal`** celebration ("Your trip is ready ✨", persisted `LS_KEYS.PLAN_REVEAL_SEEN`, skipped for reopened trips) and a brief **`PlanSavedToast`** ("Trip/Route saved to My Trips", auto-dismissed via a cleaned-up 4s timer plus a ✕ for immediate dismissal, and lifted clear of the bottom nav/tab-bar chrome so it never overlaps the Back/Plan-another controls) **only when the traveller actually edits a settled plan** — merely arriving at Review, reopening a saved trip, or a page refresh's async hydration (lazy rules + auto-city/day settling) is absorbed silently within a short `SAVE_SETTLE_MS` grace window, while an explicit budget-basis switch always counts as an edit. The ★ toggle acts on the *saved trip snapshot* (`onToggleTripFavorite` → `useSavedTrips.toggleFavoriteByName`, keyed by the route signature) — the **same meaning of "favourite" as the My Trips ★**. The Plan journey favourites the saved-trip snapshot, not countries. On Review the sticky footer's **"Plan another"** is a **modest secondary** (compact ghost button — never the dominant primary), so the completed itinerary stays the focus and an accidental restart is unlikely. See **Saved Trips** below for the snapshot data model.
-- **Luxury emerald/ivory theme**: the whole Plan surface (wizard chrome, `DestinationPicker`, `CityCard`, `ItineraryView`, `TripReviewCanvas`, app header) uses an emerald/ivory palette. `CityCard`, `ItineraryView`, `PillGroup`, the AI modals (`ChatModal`, `AiItineraryModal`) and the country research/rail parts (`InfoSections`, `PanelSection`, `MonthHeatmap`) are all emerald-only.
 
 ### Portal pattern
 
@@ -298,7 +282,7 @@ Filter dropdowns, tooltips, and experience picker use `createPortal` to avoid cl
 - **Two-layer state** (`useBudgetBasis`): a persisted **global default** (`tp_budget_basis`) plus a transient in-session **active** value seeded from it. `setGlobalBasis` persists and resets active to it; `setActiveBasis` is temporary (not persisted). A corrupt stored value is guarded by `isBudgetBasis` and falls back to `couple`.
 - **Controls**: **Settings → General** hosts the app-wide defaults — the home-country selector and a `BudgetBasisPills` segmented control (`variant="light"`, with label) bound to the **global** default. The Plan wizard's "who's going" basis pill (`PlanTripHeader` / `PlanPlacesStep`) edits only the **active** value (quick "play around") for the in-session itinerary cost.
 - **Consumers of active basis**: `PlanView`/Route Canvas cost figures, PDF/share output, and `MyTripsView` (each trip's *saved* basis, captured in the snapshot, not the live active basis). The App threads `activeBasis` to each planning surface.
-- **Cost model**: `generateTripPlan(..., basis)` computes plan cost from `budgetForBasis(country, basis)` scaled by `days / recommendedDays` (floor 0.2), so at the recommended length the plan cost equals that basis's budget chip. The resulting `TripPlan.costBasis` records the party basis; `planCostBasisIcon` renders the basis icon (👤/👫/👨‍👩‍👧‍👦) beside the cost, with `planCostBasisLabel` supplying an accessible `title`/`aria-label` (never shown as visible text). AI plans omit `costBasis` and fall back to the 👤 (per-person) icon.
+- **Cost model**: `generateTripPlan(..., basis)` computes plan cost from `budgetForBasis(country, basis)` scaled by `days / recommendedDays` (floor 0.2), so at the recommended length the plan cost equals that basis's budget chip. The resulting `TripPlan.costBasis` records the party basis; `planCostBasisIcon` renders the basis icon (👤/👫/👨‍👩‍👧‍👦) beside the cost, with `planCostBasisLabel` supplying an accessible `title`/`aria-label` (never shown as visible text). Custom versions preserve the System Trip's budget basis and estimates.
 
 ### Destination detail surfaces
 
@@ -369,20 +353,284 @@ type SavedTrip = {
   favorite?: boolean;
 };
 
-type LLMTripPlanResult = {
-  destinationName: string;
-  originCountry: string;
-  travelers: number;
-  durationDays: number;
-  budgetLevel: "budget" | "mid-range" | "luxury";
-  assumptions: string[];
-  cities: LLMCityInfo[];
-  meta: LLMDestinationMeta;
-  plan: LLMTripPlan;
-};
 ```
 
 ---
+
+## Keyless itinerary refinement
+
+The default AI experience is an explicit web handoff, not a Google API integration.
+`TripRefinementDialog` prepares a scoped itinerary/question and a JSON response template.
+An explicit link opens `https://www.google.com/search?udm=50&q=...`, with the complete
+prompt encoded using `URLSearchParams`, without requesting clipboard access.
+The user converses there, copies back and pastes the final response,
+previews changes, and explicitly accepts. No provider request, key, backend or
+automatic return channel is involved. External links use `noopener noreferrer`;
+private country notes are excluded. The query URL can appear in browser history;
+privacy text discloses this before opening. These consumer URL parameters have no
+documented stable API contract: Google may require sign-in, show ordinary Search
+or ignore the query. A conservative app-side 8,000-character encoded-URL guard
+preserves the full request through the disclosed legacy copy/open fallback;
+no day, question or response-contract content is silently truncated. This guard
+does not guarantee Google accepts every shorter URL. Prompt copying remains
+available for failures, and the answer step can reopen a valid prefilled link.
+The legacy provider/key/chat workflow is removed;
+`tripRefinement=true` remains a separate premium capability.
+Browser flags are not payment authorization: a real paywall needs trusted billing
+and entitlements, and a managed API needs protected credentials and deliberate spend controls.
+A managed Google proxy can avoid bespoke server code; see the proposed design below.
+
+- **Progressive UI**: primary day-level `Ask AI`; secondary whole-trip action in
+  the composed toolbar (mobile Tools). A question-first dialog has one explicit
+  prefilled Google action (copy/open only for oversized URLs), then answer and preview steps. The wider preview shows readable
+  single-column proposed day cards, with current activities/theme/notes and the
+  explanation under optional disclosures. Naming and acceptance stay outside the
+  scrolling body. The version picker is hidden until a custom snapshot exists;
+  no empty full-width System Trip field.
+- **Responsive control family**: `ui/PlanMenu` replaces the native version select,
+  reusing the party/country picker menu. Checked radio-menu rows distinguish
+  System Trip from custom snapshots; incompatible versions remain visible with
+  `aria-disabled` and cannot activate. Selection failures keep the menu open.
+  The picker shares the existing Route order/Jump toolbar, without an extra row
+  or cost caption. Manage versions is an icon-led action inside the picker.
+  Stored names remain capped at 60 characters; the selected label is ellipsized
+  within 9ch on mobile / 18ch on desktop, with the full name in menu rows,
+  hover text and an accessible description. Management returns focus to the
+  picker, or the itinerary when deleting its final custom version.
+  `ui/PlanDialog` wraps the existing accessible `ModalShell`: branded header,
+  shared `SheetGrip`/`SheetCloseButton`, rounded mobile bottom drawer (85vh/dvh
+  max, 92vh/dvh for the itinerary preview to retain reading space on small phones),
+  safe-area spacing and centered desktop dialog. Assistant/preview, manager and
+  deletion share its field/action styles; primary and destructive actions have
+  distinct, consistent skins. Mobile fields use 16px text to avoid input zoom.
+  `PlanMenu` also uses `ModalShell` on mobile for focus trapping, scroll lock,
+  Escape and Back; an explicit return-focus target also covers touch browsers
+  that do not focus tapped buttons. Desktop menus flip/scroll within the viewport,
+  reposition across breakpoint changes and retain roving keyboard behavior.
+  Scrollbar interactions count as inside the popup. Dialogs also intercept Back
+  on tablet/desktop so the planner cannot step underneath an open assistant.
+- **Protocol** (`core/utils/tripRefinement.ts`): schema 1, an eight-hex context
+  fingerprint, summary, and day changes with global 1-based day number, exact
+  displayed route-global day label, replacement activities and optional logistics/theme.
+  The fingerprint includes the exact base itinerary, scope, origin, party and
+  selected day; it prevents accidental mismatches, not malicious tampering.
+  String/escape-aware JSON extraction accepts surrounding prose/fences. Validation
+  rejects wrong contexts/labels, out-of-scope or duplicate days, empty activities
+  and oversized fields (100k response, 30 activities/day, 2k/activity). Only
+  activities/logistics can change. Destinations, overnight labels and day counts
+  remain fixed. Prompt/preview labels match the renumbered canvas. Accepted
+  activities set `DayEntry.activitiesUseGlobalDays` so composition does not shift
+  route-global references a second time (including references to earlier stops).
+  The response template contains one example, not a second copy of every day.
+  Echoed days are ignored; no-op answers fail. Rich details/pace are dropped only
+  when activities change, not for logistics-only edits. Original warnings are
+  retained alongside the custom cost-estimate notice.
+- **Base versus selected route** (`review/useTripRefinement.tsx`): `useReviewRoute`
+  still produces the immutable System Trip. The hook overlays the selected
+  snapshot for rendering/header/Share/PDF; normal System Trip autosave inputs are
+  unchanged. Custom routes retain their saved stop ordering and join source
+  metadata by destination name. Structural controls and Cinematic are disabled on
+  customs. `ItineraryView` does not mix old rule-day details into custom content.
+- **Versions** (`core/utils/tripVersions.ts`, `hooks/useTripVersions.ts`): schema 1,
+  at most four named snapshots per scope/home/party/sorted destination set.
+  Each stores ordered plans, id/name/timestamps and structural fingerprint.
+  Structural compatibility uses destination names and original day labels,
+  independent of display order and browser locale (fixed lexical sorting).
+  Store validation checks shapes; a fingerprint mismatch marks only that version
+  incompatible, not the whole store corrupt. Both stored and recomputed
+  fingerprints must match the current base before overlay/selection.
+  Incompatible snapshots remain manageable but
+  cannot overlay changed city/day settings. Selection persists atomically with
+  snapshots. Duplicate names/fifth saves fail without eviction; updates require
+  the expected timestamp, with monotonic timestamps. Rename preserves active
+  selection and has its own stale-write guard. Deletion confirmation uses one
+  modal at a time; mode changes remount the shell to re-register mobile Back.
+  Escape/Back cancels only deletion, preserving unsaved names and returning focus
+  to its Delete button. A second Back closes management and restores Manage focus.
+  Deleting returns focus to Close, or the stable itinerary workspace when the last
+  version is removed and the picker disappears.
+  Writes are bounded to 200 route buckets/2M serialized characters; malformed
+  stores block mutations instead of destroying recoverable data. Cross-tab
+  storage changes reload selection/data. localStorage is not transactional across
+  tabs; timestamp guards reduce stale-update risk, not database-grade isolation.
+- **Persistence**: the existing web adapter catches quota/security write failures,
+  so new snapshot/draft writers verify readback before reporting success.
+  `refinementDraft.ts` restores the unfinished question/response/name only for the
+  exact route, base version and context when explicitly opened; drafts expire
+  after 24 hours. Its bounded array retains up to eight separate context/base
+  drafts without eviction; it also reads the earlier single-object format.
+  Only edits trigger saves, not opening another request. Discard/acceptance
+  removes only that context's draft. At capacity or on failed persistence, warn
+  rather than replacing older work. Dialog visibility is ephemeral, never restored on mount or
+  refresh. Dismissal retains the content without reopening it; only explicit Discard or a
+  persisted acceptance clears it. Full backups
+  include accepted versions/active selection with runtime validation and a restore
+  preview count, but exclude pending drafts and retired provider data.
+- **Exports**: custom text Share includes accepted activities/logistics and estimate
+  caveat; normal System Trip summary sharing is unchanged. PDF/cache identity
+  includes complete plan content, not just totals/day counts, preventing a cached
+  System Trip PDF from being reused for activity-only refinements.
+
+## Automatic in-app AI (proposed, not implemented)
+
+**Product flow:** Ask AI -> type a question -> Generate -> readable proposed
+itinerary -> Accept changes. Prompt preparation, the Google request and JSON
+parsing happen inside Roamwise. No Google tab, clipboard, pasted JSON, provider
+picker, traveller API key or compulsory Google sign-in. Acceptance remains
+explicit: automation must not silently overwrite System Trip or a custom version.
+
+### Recommended transport and rollout
+
+Use **Gemini's supported API, not consumer Search AI Mode automation**. Google
+sign-in does not expose a consumer conversation callback or transfer a consumer
+subscription's allowance to our app. The earlier implication that we must write
+a bespoke backend for any automatic response was too restrictive:
+[Firebase AI Logic](https://firebase.google.com/docs/ai-logic) supplies a managed
+Google proxy and Web SDK, keeping the private Gemini credential off the client.
+
+1. **Limited free pilot:** use a lazy-loaded `RefinementService` adapter backed by
+   Firebase AI Logic. Enable anonymous Firebase Auth and authenticated-users mode,
+   enforce App Check with web attestation, restrict public Firebase API keys to
+   the intended app/APIs, and lower the default 100 requests/user/minute quota.
+   Anonymous auth counts as authenticated and needs no sign-in screen; Google
+   account linking is optional later. Attestation can still require a challenge
+   or fail, so show a recoverable error rather than promise invisible auth always.
+   Pick an available stable economical model and explicitly approve project
+   quotas, pricing and data-handling terms before enabling the pilot.
+   A public pilot must enforce template-only mode with server-owned model/token
+   configuration, or use the gateway below: client-side settings alone are
+   defaults, not restrictions. Also configure available project/per-model quotas
+   deliberately low, not just per-user limits. Use an operator-side
+   kill switch (disable the AI Logic API or its inference quota where supported);
+   a local flag or frontend redeployment cannot stop direct SDK callers.
+2. **Before paid allowances or strict application usage budgets:** place the
+   same adapter behind one small authenticated serverless generation endpoint.
+   It verifies identity/App Check, checks server-owned entitlement, reserves the
+   worst-case permitted generation budget atomically, fixes the model/prompt/
+   token limits, validates inputs, calls Gemini and reconciles usage. Store
+   credentials in managed secrets or use supported service-account IAM, never
+   in Vite environment variables shipped to browsers. Disable the old direct
+   Firebase inference route in the paid project's access configuration (or use
+   a separate gateway-only project); otherwise callers can bypass the paywall.
+   No multi-provider framework or always-on server is needed.
+
+For the managed-proxy pilot, require versioned server prompt templates plus
+**template-only mode**, which can
+block untemplated Firebase AI Logic inference and keep model/output configuration
+server-controlled. Both are currently **Preview**, not an SLA-backed foundation.
+Verify input-bound enforcement and supported schema/configuration in a real
+integration; do not assume arbitrary JSON Schema constraints work. Templates
+cannot directly consult our entitlement database. If that preview dependency or
+the pilot's looser abuse controls are unacceptable, use the small gateway from
+the outset instead of rebuilding traveller-key setup.
+
+### Contract and client lifecycle
+
+- Add a separate, default-off automatic-generation gate under `tripRefinement`.
+  Local flags control UX only; the paid gateway has its own authoritative kill
+  switch and entitlement check. Keep Firebase initialization/network entirely
+  outside offline planning, rendering and saved-version access.
+- The service accepts a bounded question and minimal itinerary context: scope,
+  origin, party, exact day labels/global numbers, required transfers and the
+  selected base-version snapshot. Day requests get the selected day plus only
+  necessary adjacent-route context. Never send private notes, backups, history,
+  credentials or the whole local store.
+- Use `application/json` structured output with the SDK's supported response
+  schema for the existing `schemaVersion`, `contextId`, `summary` and `changes`
+  protocol. Keep all existing runtime validation: correct context/base/day/
+  label, allowed fields, bounded activities, fixed destinations/overnights/day
+  counts, and non-no-op content. Constrained JSON is not semantic correctness.
+  Bind returned content to an independent operation ID and captured base
+  snapshot; the eight-hex context fingerprint is not authentication.
+- Model/user text is untrusted data, never executable instructions or HTML.
+  Render through existing text components; no tools with booking/payment rights.
+  Validate source links before making them clickable.
+- State: editing -> generating -> validating -> preview -> accepting, with
+  recoverable offline/auth/quota/timeout/refusal/invalid-output errors. Disable
+  duplicate submits, discard late/stale responses after cancellation/base change,
+  and never regenerate or open a dialog automatically after refresh.
+  Cancellation stops adoption of the result; it may not stop provider billing.
+- Before sending, persist an operation ID and input digest in the scoped draft,
+  bound to the exact question, base snapshot and day/trip scope. If persistence
+  fails, do not start a paid operation. A manual retry reuses that ID; changed
+  input gets a new ID. Persist the validated, unaccepted result in the draft too,
+  within its existing size/count/24-hour limits, so refresh does not lose paid
+  work or trigger a new generation. On explicit resume, reconcile an in-progress
+  ID through a read-only gateway status endpoint, never a new generation call.
+  Bind cached results/status to the authenticated user and verify the digest.
+- Establish and test input/output-token, payload, response-size and elapsed-time
+  ceilings before launch, within the parser's existing limits. Do not silently
+  truncate a whole trip. Oversized requests fail clearly with the question
+  preserved and a day-level alternative. Never partially apply an incomplete
+  whole-trip answer.
+  Verify the chosen model's billable reasoning/thinking tokens and any tool
+  charges too, and include them in the reservation; explicitly constrain
+  supported thinking settings. Truncated/refused/invalid results can still
+  incur charges. Do not offer modes whose worst-case admitted cost is unbounded.
+- No automatic generation/repair loop and no automatic retry after an ambiguous
+  paid request. The gateway deduplicates operation IDs per authenticated user,
+  compares their input digest and bounds result retention. In-progress/unknown
+  operations retain their reservation until reconciled, rather than releasing
+  budget and submitting the same uncertain call twice.
+- In the direct managed-proxy pilot, local IDs prevent duplicate UI submissions
+  but do not establish provider-side idempotency/status recovery. A refresh during
+  an uncertain call must explain that limitation and must not resend it
+  automatically. Require the gateway before promising durable paid-job recovery.
+- Preserve the current preview, four-version cap, explicit create/update,
+  immutable System Trip and shared exports. Never write trip versions or System
+  Trip until acceptance; saving a temporary response draft is separate.
+  Expiry/quota errors never block existing offline trips.
+
+### Cost, trust and live-information boundaries
+
+Firebase Auth/App Check and project/per-user rate limits reduce abuse; they are
+**not** paid entitlements or a reset-proof per-person daily allowance. Anonymous
+identities can be recreated. Remote Config/client localStorage cannot enforce
+payment or spend. The paid gateway needs atomic account/project reservations,
+server-priced bounded requests, low concurrency and a no-generation fallback
+when its budget is exhausted. This bounds admitted model work, not every hosting,
+attestation, database or third-party cost.
+
+Firebase budget alerts do not stop usage. Firebase's newer spend-cap budgets
+can pause supported services, but are **Preview and explicitly not hard caps**:
+reporting/enforcement can lag by minutes and overages are billable. Use them as
+defence in depth, never promise a zero-overshoot bill or unlimited free AI.
+An app-owned project/configuration and quota owner are unavoidable even when
+travellers have no setup. Review free-versus-paid model data-use terms; disclose
+both itinerary processing and authentication/device attestation before loading
+or initializing Firebase, not merely before the model request. Do not prewarm
+the SDK when Ask AI opens unless that disclosure/consent has already occurred.
+Do not enable raw prompt/response traces
+by default; retain only necessary usage/error metadata, with deletion/retention rules.
+
+For public transport and late starts, the model must preserve necessary transfers
+and distinguish estimates from verified schedules/fares. A model-generated URL
+does not prove a live timetable. Current official-source lookup/grounding requires
+a separately tested supported model/tool/schema combination and bounded cost;
+until available, show the uncertainty and official verification links, not
+claims of live departures, availability or guaranteed feasibility.
+
+### Implementation acceptance
+
+Do not install Firebase, create cloud resources or activate billing as part of
+this design-only work. On implementation approval: verify provider/project terms
+and budgets first; implement the single service adapter and contract tests;
+exercise live generation in a staging project; then test desktop/mobile day and
+trip requests, custom-base updates/four-slot limits, malformed/stale/refused/
+oversized results, cancel/reload, double submit, quota and no-network paths.
+For the gateway also prove denied entitlement, concurrent budget reservation,
+idempotent/uncertain operations and no direct-provider bypass. Roll out behind
+the separate gate only after this evidence; fixture tests are not live-AI proof.
+
+Official references:
+[managed proxy](https://firebase.google.com/docs/ai-logic),
+[structured output](https://firebase.google.com/docs/ai-logic/generate-structured-output),
+[anonymous/authenticated mode](https://firebase.google.com/docs/ai-logic/auth-mode),
+[security controls](https://firebase.google.com/docs/ai-logic/security-checklist),
+[quotas](https://firebase.google.com/docs/ai-logic/quotas),
+[template-only mode](https://firebase.google.com/docs/ai-logic/server-prompt-templates/template-only-mode),
+[template limits](https://firebase.google.com/docs/ai-logic/server-prompt-templates/best-practices-and-considerations),
+[spend-cap limitations](https://firebase.google.com/docs/projects/billing/spend-caps).
 
 ## Persistence
 
@@ -397,9 +645,8 @@ All keys live in `src/core/lsKeys.ts` — never hardcode strings.
 | `tp_budget_basis` | Persisted global budget party size (default: "couple") |
 | `tp_saved_trips` | Saved-trip snapshots (My Trips) |
 | `tp_features` | Feature flag overrides |
-| `tp_llm_keys` | LLM API keys per provider |
-| `tp_llm_provider` | Active LLM provider |
-| `tp_ai_plans` | Saved AI plans (max 3 per route, keyed by route signature) |
+| `tp_trip_versions` | Versioned, validated store of up to four custom itinerary snapshots per scope/home/party/destination set, with active selection |
+| `tp_refinement_draft` | Pending Google handoff (question, response, name, request ID, target day/base); local-only, expires after 24 hours, excluded from full backup |
 | `tp_last_backup` | ISO timestamp of last backup |
 | `tp_backup_frequency` | Reminder cadence: daily / weekly / never |
 | `tp_backup_schedule` | Backup reminder schedule metadata |
@@ -429,7 +676,7 @@ Auto-backup is routed to a **capability-based** destination so app data stays fi
 - `src/core/platform/platformProfile.ts` — pure `detectPlatformProfile(env)` (OS, form-factor, surface, capability flags: File System Access / OPFS / share-files / persistent-storage) + memoized `getPlatformProfile()`. iPadOS (desktop UA + touch points) is classified as iOS.
 - `src/core/platform/defaults.ts` — `resolvePlatformDefaults()` chooses a `BackupTargetKind`: desktop prefers `filesystem` (a folder the user picks once, browsable in the OS file manager); mobile prefers silent `opfs`; both fall back to `download`. `autoImport` is enabled only for readable targets.
 - `src/core/ports/BackupTargetPort.ts` + `src/core/adapters/backup/*` — swappable targets implementing `write` / `readLatest` / `configure` / `location`. Every persistent target stores data inside a dedicated `Roamwise/` app folder (created on demand via the shared `appDir.ts` helper) as a stable `roamwise-backup-latest.json`, so backups are grouped and re-readable. Filesystem persists the chosen `FileSystemDirectoryHandle` in IndexedDB (`handleStore.ts`) and re-verifies read/write permission.
-- `src/utils/backup.ts` — `backupToTarget()` requests `navigator.storage.persist()` then writes via the active target (falling back to a download if not ready); `autoBackupToTargetIfOverdue()`, `restoreFromTarget()`, `canAutoImport()`, `hasAnyLocalData()`, and `getBackupTargetKind`/`setBackupTargetKind` support the flow. The serialized `BACKUP_KEYS` set covers all recoverable trip data — Recents (`tp_my_list`), custom destinations + tombstones, home country, **budget basis (party size)**, **saved trips (My Trips, including their saved-trip favorites)**, feature flags, LLM provider selection, and saved AI plans — each shape-validated on restore; sensitive `LLM_KEYS` are intentionally excluded. Saved trips therefore survive backup/restore and re-appear in the My Trips dashboard.
+- `src/utils/backup.ts` — `backupToTarget()` requests `navigator.storage.persist()` then writes via the active target (falling back to a download if not ready); `autoBackupToTargetIfOverdue()`, `restoreFromTarget()`, `canAutoImport()`, `hasAnyLocalData()`, and `getBackupTargetKind`/`setBackupTargetKind` support the flow. The serialized `BACKUP_KEYS` set covers all recoverable trip data — Recents (`tp_my_list`), custom destinations + tombstones, home country, **budget basis (party size)**, **saved trips (My Trips, including their saved-trip favorites)**, feature flags and accepted custom versions — each shape-validated on restore; temporary refinement drafts and retired provider data are excluded. Saved trips therefore survive backup/restore and re-appear in the My Trips dashboard.
 - `App.tsx` — on mount, backs up overdue data, or on a fresh/empty device **offers** (never silently applies) a one-click restore when a backup is readable. Settings → Backup shows the active location and controls via `StorageLocationCard`.
 
 ### Lifecycle prompts
@@ -452,22 +699,11 @@ PlanView / stopPlan.ts → generateTripPlan(country, cities, days, rule, basis, 
   → Route Canvas → Cinematic / PDF / Share / 🗺️ Route
 ```
 
-### AI plan flow
+### Refinement flow
 ```
-PlanView "AI plan" (Review) → build AiPlanRequest from useReviewRoute (ordered route)
-  → App.handlePlanWithAi(request) → buildRoutePlanPrompt (scope-agnostic, N=1 = single brief)
-  → ChatModal (pre-filled, no auto-send) → LLM conversation → "Finish & Generate" → extract JSON
-  → App stamps destinationName = tripSignature(orderedNames) (route key; no migration)
-  → AiItineraryModal (one composed plan across the route) → save/replace
-  → useAiPlanStore persists generated plans, keyed by route signature
-```
-
-### Import flow
-```
-ChatModal ImportView → paste text or share link
-  → parseImportedText() (JSON → structured → chat extraction)
-  → preview + prompt suggestions
-  → AiItineraryModal → save/replace
+Day/trip Ask AI -> scoped prompt -> explicit Google handoff -> pasted response
+  -> strict context/day/label validation -> updated-itinerary preview
+  -> explicit acceptance -> selected custom version -> shared renderer / PDF / Share
 ```
 
 ---
@@ -491,14 +727,14 @@ Reusable coverage slash command:
   - hash-route setup
   - deterministic timer control for timing-sensitive UI tests
 - Current threshold policy remains strict for domain logic (`core/utils`, hooks, utils) and intentionally permissive for broad UI shells (`src/components/**`) until additional integration coverage lands.
-- **Hard commit gate:** a global floor of **90% statements/lines** is enforced by `vitest run --coverage` (thresholds in `vite.config.ts`), wired into both the pre-commit hook and `npm run validate`. Commits are blocked below 90%. Backup targets are tested against a reusable fake File System (`src/test/support/fakeFileSystem.ts`) covering permissions, the dedicated `Roamwise/` app folder, and read/write round-trips.
+- **Hard commit gate:** global floors of **92% statements/lines, 87% branches and 88% functions** are enforced by `vitest run --coverage` (thresholds in `vite.config.ts`), wired into both the pre-commit hook and `npm run validate`. Never lower these floors. Backup targets are tested against a reusable fake File System (`src/test/support/fakeFileSystem.ts`) covering permissions, the dedicated `Roamwise/` app folder, and read/write round-trips.
 
 ### Testing expansion plan (Phase 2 complete)
 
 - Expanded App orchestration integration tests to cover:
   - default-hash landing (Plan) and route switching across the two top-level views
   - Plan landing destination selection, region filtering, and month-fit ranking (`monthFit` / `rankByMonthFit`)
-  - feature-flag-driven AI prop wiring at the top shell boundary
+  - retained Settings/backup behavior and rejection of retired provider overrides
 
 ### Coverage-improvement agent model
 
@@ -516,7 +752,8 @@ Per phase:
 
 ## Performance
 
-- **Code-splitting**: Heavy modals/overlays are lazy-loaded via `React.lazy()` + `Suspense` (~123 KB deferred from initial bundle): `ChatModal`, `ItineraryCinematic`, `SettingsModal`, `AiItineraryModal`, `FreTour`
+- **Code splitting**: Plan, Settings, Cinematic and the first-run tour are lazy-loaded; retired chat/provider/result chunks are not shipped. Run the production build for current sizes.
+
 - **Idle-time enrichment**: `useCountryStore` enriches seed countries in `requestIdleCallback` chunks of 10 — first paint renders instantly with minimal seed objects, cards progressively hydrate. Any destination recorded in Recents (e.g. India, `inSeed: false`) is enriched on demand from its rule JSON, so tracked destinations show real budget/months/experiences — Recents are independent of the seed set. Bare catalog stubs are transparently upgraded to enriched data without discarding user edits.
 - **Rule lazy-loading**: 199 JSON files in `data/rules/` loaded on demand via `import.meta.glob`, cached at module level in `useCountryRule`
 - **Memoization**: `useMemo` across `App.tsx`, `useCountryStore`, `MyTripsView`, Plan Route Canvas derivations, and itinerary day grouping

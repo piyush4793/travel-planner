@@ -1,6 +1,6 @@
-import type { BudgetBasis } from "../../../core/utils/budget";
-import HomeCountrySelector from "../../shared/HomeCountrySelector";
-import BudgetBasisPills from "../../shared/BudgetBasisPills";
+import type { BudgetBasis } from "../../core/utils/budget";
+import HomeCountrySelector from "../shared/HomeCountrySelector";
+import BudgetBasisPills from "../shared/BudgetBasisPills";
 import { SectionCard } from "./SettingsUI";
 
 type Props = {

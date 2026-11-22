@@ -7,12 +7,23 @@ All notable changes to Roamwise are documented here. Format follows [Keep a Chan
 ## [Unreleased]
 
 ### Added
-- **Sidebar Settings** — Settings modal rebuilt as a left-rail layout (General · AI · Backup) with stable desktop height; Home country and the global default budget party size now live in **Settings → General**, decluttering the header.
+- **Keyless trip refinement** - ask day/trip questions through a prefilled Google AI Mode link and manual answer import; validate request-bound JSON, preview before/after and accept without API-key setup. Oversized links visibly retain the full-prompt copy/open fallback.
+- **Four named custom versions** - preserve System Trip; switch, refine/update, rename or confirmed-delete snapshots, with local reload/offline persistence, full backup/restore and a recoverable 24-hour handoff draft.
+- **Independent refinement gate** - `tripRefinement` respects the premium master gate; a future capability seam, not a live payment system.
+- **Sidebar Settings** — Settings modal rebuilt as a left-rail layout (General · Backup) with stable desktop height; Home country and the global default budget party size now live in **Settings → General**, decluttering the header.
 - **Onboarding-friendly header** — labeled **Install app** pill and a clearer **Share** affordance for easier first-run discovery.
 - **Open app when installed** — once the PWA is installed, the header/menu detects it via `navigator.getInstalledRelatedApps()` and offers a best-effort **Open app** action (with `launch_handler: focus-existing`) instead of a redundant Install prompt.
 - **Navigation simplified** — 5 views → 3 (Trips home, Calendar, Discover). Map removed from nav, kept for Cinematic. List removed.
 
 ### Changed
+- **Compact trip switching** - move the version picker into the existing Route order/Jump toolbar and Manage versions into the picker; bounded labels use ellipsis while keeping full names accessible. Mobile explicitly labels Route order, without redundant icon/count space.
+- **Consistent custom-trip controls** - replace the native version dropdown with the shared planner menu; mobile selection, Ask AI, preview, management and delete confirmation use branded bottom drawers, shared controls and safe-area spacing.
+- **Automatic refinement design** - document a managed Firebase/Gemini transport, structured-response validation, no traveller setup, and the trusted quota/entitlement boundary needed before paid use. No cloud integration or billing is deployed.
+- **Quieter Ask AI experience** - day-level entry point and secondary trip tool, hidden empty version picker, staged question/answer flow and a wider readable itinerary preview with optional comparisons and fixed save controls.
+- **Refresh respects dismissal** - pending AI draft contents remain available for explicit Ask AI resume, but the popup never opens automatically on page load or refresh.
+- **Drafts cannot replace another request** - retain separate day/trip/base-version drafts without silent eviction, suggest unused custom names, and preserve mobile Back and dialog focus through version deletion/cancellation.
+- **Legacy AI removed** - delete provider/key setup, chat/finalization/import workflows, old plan storage wiring and the retired flag. Settings now lives in `components/settings/` with General/Backup only. Existing retired browser data stays untouched and inert; old backups restore supported fields and cannot revive retired flags.
+- **Custom exports match the selected version** - accepted activities appear in Share/PDF; PDF cache identity includes activity content, avoiding stale equal-total itineraries. Estimates remain labelled, and structural controls/Cinematic stay on System Trip.
 - **Save As dialog for manual exports** — manual JSON/CSV/XLSX exports open native "Save As" file picker (Chrome/Edge) so you can choose where to save; auto-backups silently download to the browser's default folder
 - **Download location tip in Settings** — Backup tab now shows default download path (OS-aware) and how to change it
 - **Shareable route links** — 📋 copy button next to every 🗺️ Route link for sharing day routes with travel companions

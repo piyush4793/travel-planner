@@ -23,6 +23,20 @@ function renderBar(over: Partial<React.ComponentProps<typeof RouteLeversBar>> = 
 }
 
 describe("RouteLeversBar", () => {
+  it("exposes multi-destination route ordering on mobile, but not for a single destination", () => {
+    bpRef.current = "mobile";
+    try {
+      const onReorder = vi.fn();
+      const { rerender, props } = renderBar({ onReorder });
+      fireEvent.click(screen.getByRole("button", { name: "Edit route order" }));
+      expect(screen.getByRole("dialog", { name: "Route order" })).toBeInTheDocument();
+      fireEvent.keyDown(screen.getByRole("button", { name: /Reorder Denmark/ }), { key: "ArrowUp" });
+      expect(onReorder).toHaveBeenCalledWith(1, 0);
+      rerender(<RouteLeversBar {...props} stops={[stop("Norway")]} />);
+      expect(screen.queryByRole("button", { name: "Edit route order" })).not.toBeInTheDocument();
+    } finally { bpRef.current = "desktop"; }
+  });
+
   it("reorders a stop via keyboard on the route-order grip", () => {
     const onReorder = vi.fn();
     renderBar({ onReorder });

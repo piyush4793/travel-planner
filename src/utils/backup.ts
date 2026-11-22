@@ -4,6 +4,8 @@ import type { Country } from "../core/types";
 import type { BackupTargetKind } from "../core/platform/defaults";
 import type { BackupTargetPort } from "../core/ports/BackupTargetPort";
 import { getBackupTarget, defaultBackupTargetKind } from "../core/platform/selectBackupTarget";
+import { isTripVersionStore } from "../core/utils/tripVersions";
+import { featureFlagOverrides } from "../core/featureFlags";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -34,9 +36,7 @@ const BACKUP_KEYS = [
   LS_KEYS.BUDGET_BASIS,
   LS_KEYS.SAVED_TRIPS,
   LS_KEYS.FEATURES,
-  LS_KEYS.LLM_PROVIDER,
-  LS_KEYS.AI_PLANS,
-  // LLM_KEYS intentionally excluded — sensitive API keys shouldn't be in backup files
+  LS_KEYS.TRIP_VERSIONS,
 ] as const;
 
 // ─── Per-key schema validation ────────────────────────────────────────────────
@@ -46,7 +46,6 @@ const BACKUP_KEYS = [
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const isObjectRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isNamedObjectArray = (v: unknown): boolean => Array.isArray(v) && v.every((x) => isObjectRecord(x) && typeof (x as { name?: unknown }).name === "string");
-const isAiPlanMap = (v: unknown): boolean => isObjectRecord(v) && Object.values(v).every((arr) => Array.isArray(arr));
 const isSavedTripArray = (v: unknown): boolean =>
   Array.isArray(v) &&
   v.every(
@@ -65,8 +64,7 @@ const BACKUP_VALIDATORS: Record<string, (v: unknown) => boolean> = {
   [LS_KEYS.BUDGET_BASIS]: (v) => v === "solo" || v === "couple" || v === "family4",
   [LS_KEYS.SAVED_TRIPS]: isSavedTripArray,
   [LS_KEYS.FEATURES]: isObjectRecord,
-  [LS_KEYS.LLM_PROVIDER]: (v) => typeof v === "string",
-  [LS_KEYS.AI_PLANS]: isAiPlanMap,
+  [LS_KEYS.TRIP_VERSIONS]: isTripVersionStore,
 };
 
 function isValidBackupValue(key: string, value: unknown): boolean {
@@ -82,7 +80,7 @@ function writeValidatedBackup(data: Record<string, unknown>): { restored: number
   for (const key of BACKUP_KEYS) {
     if (!(key in data)) continue;
     if (isValidBackupValue(key, data[key])) {
-      storage.setItem(key, JSON.stringify(data[key]));
+      storage.setItem(key, JSON.stringify(key === LS_KEYS.FEATURES ? featureFlagOverrides(data[key]) : data[key]));
       restored++;
     } else {
       skipped++;
@@ -99,7 +97,7 @@ function buildBackupJson(): string {
   for (const key of BACKUP_KEYS) {
     const raw = storage.getItem(key);
     if (raw !== null) {
-      try { data[key] = JSON.parse(raw); } catch { data[key] = raw; }
+      try { data[key] = key === LS_KEYS.FEATURES ? featureFlagOverrides(JSON.parse(raw)) : JSON.parse(raw); } catch { data[key] = raw; }
     }
   }
 
@@ -134,7 +132,7 @@ export type BackupPreview = {
   exportedAt: string;
   countryCount: number;
   tripCount: number;
-  aiPlanCount: number;
+  customTripCount: number;
   totalKeys: number;
   raw: BackupData;
 } | {
@@ -157,9 +155,9 @@ export function parseBackupFile(file: File): Promise<BackupPreview> {
           return;
         }
         const data = parsed.data as Record<string, unknown>;
-        // Validate that data keys are from expected set
+        // Retired/app-version-specific keys are ignored, never restored.
         const knownKeys = new Set<string>(BACKUP_KEYS);
-        const unknownKeys = Object.keys(data).filter((k) => !knownKeys.has(k));
+        const unknownKeys = Object.keys(data).filter((k) => !knownKeys.has(k) && !k.startsWith("tp_"));
         if (unknownKeys.length > 5) {
           resolve({ ok: false, msg: "Backup contains too many unrecognized keys — may be corrupted" });
           return;
@@ -167,16 +165,16 @@ export function parseBackupFile(file: File): Promise<BackupPreview> {
         const myList = Array.isArray(data[LS_KEYS.MY_LIST]) ? (data[LS_KEYS.MY_LIST] as unknown[]).length : 0;
         const customs = Array.isArray(data[LS_KEYS.CUSTOMS]) ? (data[LS_KEYS.CUSTOMS] as unknown[]).length : 0;
         const trips = Array.isArray(data[LS_KEYS.SAVED_TRIPS]) ? (data[LS_KEYS.SAVED_TRIPS] as unknown[]).length : 0;
-        const aiPlans = data[LS_KEYS.AI_PLANS] && typeof data[LS_KEYS.AI_PLANS] === "object"
-          ? Object.values(data[LS_KEYS.AI_PLANS] as Record<string, unknown[]>).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0)
-          : 0;
         const totalKeys = BACKUP_KEYS.filter((k) => k in data).length;
+        const tripVersions = data[LS_KEYS.TRIP_VERSIONS];
         resolve({
           ok: true,
           exportedAt: parsed.exportedAt ?? "Unknown",
           countryCount: Math.max(myList, customs),
           tripCount: trips,
-          aiPlanCount: aiPlans,
+          customTripCount: isTripVersionStore(tripVersions)
+            ? tripVersions.routes.reduce((sum, route) => sum + route.versions.length, 0)
+            : 0,
           totalKeys,
           raw: parsed as BackupData,
         });
@@ -492,8 +490,8 @@ export function isBackupOverdue(): boolean {
     // First launch or no backup ever — only nag if user has actual data
     const hasCustoms = (loadLS<unknown[]>(LS_KEYS.CUSTOMS, [])?.length ?? 0) > 0;
     const hasTrips = (loadLS<unknown[]>(LS_KEYS.SAVED_TRIPS, [])?.length ?? 0) > 0;
-    const hasPlans = Object.keys(loadLS<Record<string, unknown>>(LS_KEYS.AI_PLANS, {}) ?? {}).length > 0;
-    if (!hasCustoms && !hasTrips && !hasPlans) return false;
+    const hasVersions = loadLS(LS_KEYS.TRIP_VERSIONS, { schemaVersion: 1 as const, routes: [] }, isTripVersionStore).routes.some((r) => r.versions.length > 0);
+    if (!hasCustoms && !hasTrips && !hasVersions) return false;
     return true;
   }
 
@@ -549,8 +547,8 @@ export function hasAnyLocalData(): boolean {
   const hasList = (loadLS<unknown[]>(LS_KEYS.MY_LIST, [])?.length ?? 0) > 0;
   const hasCustoms = (loadLS<unknown[]>(LS_KEYS.CUSTOMS, [])?.length ?? 0) > 0;
   const hasTrips = (loadLS<unknown[]>(LS_KEYS.SAVED_TRIPS, [])?.length ?? 0) > 0;
-  const hasPlans = Object.keys(loadLS<Record<string, unknown>>(LS_KEYS.AI_PLANS, {}) ?? {}).length > 0;
-  return hasList || hasCustoms || hasTrips || hasPlans;
+  const hasVersions = loadLS(LS_KEYS.TRIP_VERSIONS, { schemaVersion: 1 as const, routes: [] }, isTripVersionStore).routes.some((r) => r.versions.length > 0);
+  return hasList || hasCustoms || hasTrips || hasVersions;
 }
 
 /** User-selected target kind, falling back to the platform default. */

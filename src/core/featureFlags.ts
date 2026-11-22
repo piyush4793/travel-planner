@@ -13,29 +13,39 @@ import { LS_KEYS } from "./lsKeys";
  */
 export type FeatureFlags = {
   searchableHomeCountry: boolean;
-  llmPlanning: boolean;
   pdfExport: boolean;
   paidFeatures: boolean;
   multiCountryPlanning: boolean;
+  tripRefinement: boolean;
 };
 
 // Which individual flags require paidFeatures to be true
-export const PAID_FLAGS: ReadonlySet<keyof FeatureFlags> = new Set(["llmPlanning", "pdfExport"]);
+export const PAID_FLAGS: ReadonlySet<keyof FeatureFlags> = new Set(["pdfExport", "tripRefinement"]);
 
 const DEFAULTS: FeatureFlags = {
   searchableHomeCountry: false,
-  llmPlanning: true,
   pdfExport: true,
   paidFeatures: true,
   multiCountryPlanning: true,
+  tripRefinement: true,
 };
 
 let _cache: FeatureFlags | null = null;
 
+export function featureFlagOverrides(value: unknown): Partial<FeatureFlags> {
+  const flags: Partial<FeatureFlags> = {};
+  if (!value || typeof value !== "object") return flags;
+  for (const key of Object.keys(DEFAULTS) as (keyof FeatureFlags)[]) {
+    const stored = (value as Record<string, unknown>)[key];
+    if (typeof stored === "boolean") flags[key] = stored;
+  }
+  return flags;
+}
+
 export function getFeatureFlags(): FeatureFlags {
   if (_cache) return _cache;
-  const stored = loadLS<Partial<FeatureFlags>>(LS_KEYS.FEATURES, {});
-  _cache = { ...DEFAULTS, ...stored };
+  const stored = loadLS<unknown>(LS_KEYS.FEATURES, {});
+  _cache = { ...DEFAULTS, ...featureFlagOverrides(stored) };
   return _cache;
 }
 

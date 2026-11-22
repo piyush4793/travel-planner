@@ -51,6 +51,20 @@ afterEach(() => {
 });
 
 describe("ShareButton — native PDF file share", () => {
+  it("rebuilds the PDF when a custom version changes activities without changing totals", async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    setShare(share, vi.fn().mockReturnValue(true));
+    const { rerender } = render(<ShareButton country={COUNTRY} homeCountry="India" plan={PLAN} />);
+    fireEvent.click(screen.getByRole("button", { name: /share/i }));
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    const custom = { ...PLAN, days: [{ ...PLAN.days[0], activities: ["Use the metro instead"] }] };
+    rerender(<ShareButton country={COUNTRY} homeCountry="India" plan={custom} />);
+    fireEvent.click(screen.getByRole("button", { name: /share/i }));
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(2));
+    expect(buildPdfMock).toHaveBeenCalledTimes(2);
+    expect(buildPdfMock).toHaveBeenLastCalledWith(custom, COUNTRY, "India", undefined);
+  });
+
   it("shares the itinerary PDF via the native sheet when file share is supported", async () => {
     const shareMock = vi.fn().mockResolvedValue(undefined);
     setShare(shareMock, vi.fn().mockReturnValue(true));

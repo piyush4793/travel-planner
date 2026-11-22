@@ -152,7 +152,7 @@ describe("mobile Actions sheet", () => {
         nav={{ onBack: vi.fn(), onPlanAnother: vi.fn() }}
       />,
     );
-    const trigger = screen.getByRole("button", { name: "Tools — PDF export, AI plan, cinematic" });
+    const trigger = screen.getByRole("button", { name: "Tools — PDF export, Ask AI, cinematic" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
 
     fireEvent.click(trigger);
@@ -161,7 +161,7 @@ describe("mobile Actions sheet", () => {
     expect(screen.getByRole("button", { name: "Export this itinerary as a PDF" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
-    expect(screen.getByRole("button", { name: "Tools — PDF export, AI plan, cinematic" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Tools — PDF export, Ask AI, cinematic" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("closes the Tools sheet after a tool action is tapped (so it can't stay open over a launched overlay)", () => {
@@ -174,7 +174,7 @@ describe("mobile Actions sheet", () => {
         nav={{ onBack: vi.fn(), onPlanAnother: vi.fn() }}
       />,
     );
-    const trigger = screen.getByRole("button", { name: "Tools — PDF export, AI plan, cinematic" });
+    const trigger = screen.getByRole("button", { name: "Tools — PDF export, Ask AI, cinematic" });
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
 

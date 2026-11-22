@@ -9,7 +9,7 @@ A personal, map-based travel planner with a catalog of 197 world countries, an M
 ### Views
 | View | What it does |
 |---|---|
-| **🧭 Plan** (default landing) | Luxury emerald/ivory **guided planning wizard** (the app's landing view) — a streamlined **Trip basics** (who's going + what you're into) → **Which places?** (a *decision surface* built around a consolidated **header card** — country identity (a dropdown **country switcher** with a place-count badge on a multi-stop route, scaling to any count / long names; a static name for a single stop), trip stats (days · places · countries · budget) and a trip-scoped **"Who's going"** dropdown; shown only when a stop has cities. Below it, rich **decision cards** (design "D3": a ✓/+ affordance, the city name + a one-line "known for" brief + experience chips with the traveller's focus lit and a few others muted on the left; a stay/season rail — ≈recommended nights · ☀best window · ⚠avoid window — on the right; plus a sparse "Top for X" signal; each card also carries an **ⓘ** that opens a responsive **city detail** — a bottom-sheet on mobile / centered modal on desktop — with the full "known for" brief, every experience tag, and the ≈stay · ☀best · ⚠avoid windows) laid out two-up on wide screens; non-included cities collapse behind a "Show N more" tail. A single per-country **Filters** control (anchored popover on desktop, bottom-sheet on mobile) hosts that stop's **experiences** — Basics seeds a trip-wide vibe and each country inherits it until you diverge it here — alongside an inline **Sort** dropdown (Best match / Most iconic / Fewest days); an overflow-safe subline summarizes the active focus and, once a stop is hand-picked, gains a compact inline **↺ Reset to suggested** pill) → **Your trip** funnel. The **landing picker** is the app's single destination-discovery surface: a fast search over all 198 rule-backed destinations, a **"When are you going?"** month row that re-ranks the board by seasonality (best-window destinations first with a ☀ cue, off-season ones greyed with a ⚠ cue but never hidden), and a **region** row that folds in browse-by-region. The "Your trip" step is a unified **Route Canvas** for single- and multi-country trips: each stop renders as a collapsible itinerary segment with its own **Adjust** drawer (focus experiences, city picker, trip-length slider), a cross-route jump nav, honest border-hop rows between countries, and a slim action toolbar for **🎬 Cinematic** fly-through · **📄 PDF** · **✨ AI plan**. A single **Insights** rail covers trip readiness, active-basis budget ledger, when-to-go heatmaps, stopover/watch-outs/pairs-with, private **Notes**, and learn/visa/links; it collapses on desktop and opens as a bottom-sheet drawer on tablet/mobile. Pick a destination from **Jump back in** recents or the popular set to begin — a **labeled step progress** (Basics · Places · Review) is tappable to revisit any step, your device Back button walks back one step at a time, and progress is saved so a refresh returns you to the same step. **On phones the review screen streamlines its chrome** — a compact one-line header (first stop + a **+N** pill, an icon-only "who's going" control, no step bar) hands most of the screen to the itinerary, with **← Back** and **＋ Plan another** moving into the bottom action bar beside **Insights** and a **Tools** button that opens the PDF/AI/Cinematic toolbar in a bottom-sheet (on desktop that toolbar stays pinned below the itinerary). The primary **📤 Share** action sits in the header itself (left of the ★ favourite), so sharing your trip is always one tap away. When you reach the plan, it's **saved to My Trips automatically** (as a self-contained snapshot) so it's never lost, and stays fresh as you keep tuning it. The **first time** you reach a finished plan a short **"Your trip is ready ✨"** celebration appears (once), and thereafter — **only when you actually change something** in a finished plan — a brief **"Saved to My Trips"** toast quietly confirms the update (it fades on its own after a few seconds, or dismiss it with ✕); merely arriving at the plan, refreshing the page, **or reopening a saved trip** never triggers it — so there's no permanent status badge cluttering the header. A single refined **★ Favorite** icon in the header stars that saved trip (one consistent meaning of "favorite" for saved trips), and a modest **Plan another** sits in the footer as a secondary restart. |
+| **🧭 Plan** (default landing) | Luxury emerald/ivory **guided planning wizard** (the app's landing view) — a streamlined **Trip basics** (who's going + what you're into) → **Which places?** (a *decision surface* built around a consolidated **header card** — country identity (a dropdown **country switcher** with a place-count badge on a multi-stop route, scaling to any count / long names; a static name for a single stop), trip stats (days · places · countries · budget) and a trip-scoped **"Who's going"** dropdown; shown only when a stop has cities. Below it, rich **decision cards** (design "D3": a ✓/+ affordance, the city name + a one-line "known for" brief + experience chips with the traveller's focus lit and a few others muted on the left; a stay/season rail — ≈recommended nights · ☀best window · ⚠avoid window — on the right; plus a sparse "Top for X" signal; each card also carries an **ⓘ** that opens a responsive **city detail** — a bottom-sheet on mobile / centered modal on desktop — with the full "known for" brief, every experience tag, and the ≈stay · ☀best · ⚠avoid windows) laid out two-up on wide screens; non-included cities collapse behind a "Show N more" tail. A single per-country **Filters** control (anchored popover on desktop, bottom-sheet on mobile) hosts that stop's **experiences** — Basics seeds a trip-wide vibe and each country inherits it until you diverge it here — alongside an inline **Sort** dropdown (Best match / Most iconic / Fewest days); an overflow-safe subline summarizes the active focus and, once a stop is hand-picked, gains a compact inline **↺ Reset to suggested** pill) → **Your trip** funnel. The **landing picker** is the app's single destination-discovery surface: a fast search over all 198 rule-backed destinations, a **"When are you going?"** month row that re-ranks the board by seasonality (best-window destinations first with a ☀ cue, off-season ones greyed with a ⚠ cue but never hidden), and a **region** row that folds in browse-by-region. The "Your trip" step is a unified **Route Canvas** for single- and multi-country trips: each stop renders as a collapsible itinerary segment with its own **Adjust** drawer (focus experiences, city picker, trip-length slider), a cross-route jump nav, honest border-hop rows between countries, and a slim action toolbar for **🎬 Cinematic** fly-through · **📄 PDF** · **Ask AI**. A single **Insights** rail covers trip readiness, active-basis budget ledger, when-to-go heatmaps, stopover/watch-outs/pairs-with, private **Notes**, and learn/visa/links; it collapses on desktop and opens as a bottom-sheet drawer on tablet/mobile. Pick a destination from **Jump back in** recents or the popular set to begin — a **labeled step progress** (Basics · Places · Review) is tappable to revisit any step, your device Back button walks back one step at a time, and progress is saved so a refresh returns you to the same step. **On phones the review screen streamlines its chrome** — a compact one-line header (first stop + a **+N** pill, an icon-only "who's going" control, no step bar) hands most of the screen to the itinerary, with **← Back** and **＋ Plan another** moving into the bottom action bar beside **Insights** and a **Tools** button that opens the PDF/AI/Cinematic toolbar in a bottom-sheet (on desktop that toolbar stays pinned below the itinerary). The primary **📤 Share** action sits in the header itself (left of the ★ favourite), so sharing your trip is always one tap away. When you reach the plan, it's **saved to My Trips automatically** (as a self-contained snapshot) so it's never lost, and stays fresh as you keep tuning it. The **first time** you reach a finished plan a short **"Your trip is ready ✨"** celebration appears (once), and thereafter — **only when you actually change something** in a finished plan — a brief **"Saved to My Trips"** toast quietly confirms the update (it fades on its own after a few seconds, or dismiss it with ✕); merely arriving at the plan, refreshing the page, **or reopening a saved trip** never triggers it — so there's no permanent status badge cluttering the header. A single refined **★ Favorite** icon in the header stars that saved trip (one consistent meaning of "favorite" for saved trips), and a modest **Plan another** sits in the footer as a secondary restart. |
 | **🧳 Trips** | **My Trips** — a lightweight gallery of the trips you've planned. Each trip is saved automatically when you reach the wizard's Review step and kept fresh as you tune it; the tab lists them newest-first with ★ favorites pinned on top. A **search box** filters trips by route name, country, or city (with a clear-search empty state), and — when your library spans both **home-country (domestic)** and **international** trips — a scope **filter dropdown** (All / 🏠 *your home country* / 🌍 International, with live counts) narrows the gallery. Each card shows the ordered route (with flags), a scope badge (🏠 home / 🌍 International), city chips, total days · places · cost (for the trip's saved budget basis), and when it was saved. **Tap a card to reopen that route in the Plan wizard** (jumps straight to Review, and the reopened route joins your Recents); **+ New trip** (or the empty-state "Plan a trip") always starts a **fresh Plan landing picker** — it discards the in-progress wizard draft, never your saved snapshots. Favorite ★ or delete (with confirm) any trip. Saved trips are self-contained snapshots — independent of Recents and rule data — and are included in backups. |
 
 The app is a focused **two-tab** experience (Plan / Trips). The Plan landing picker is the single discovery surface — full-catalog browse-by-region and month-seasonality re-ranking both live there (search + "When?" month re-rank + region browse).
@@ -62,7 +62,7 @@ Plan-first trip planner with per-stop day controls — tune your duration and th
 | Mode | Trigger | Description |
 |---|---|---|
 | 📅 Offline | Plan wizard | Static rule engine + generic algorithm — instant, no API needed |
-| ✨ AI-Powered | Plan wizard AI action | Chat with LLM to build a plan conversationally, then view as itinerary |
+| ✨ Custom refinements | Day/trip Ask AI | Explicit Google handoff, validated preview and up to four accepted custom versions |
 
 **Two viewing modes:**
 | Mode | Availability | Description |
@@ -73,25 +73,31 @@ Plan-first trip planner with per-stop day controls — tune your duration and th
 
 ---
 
-### AI Trip Planner (✨)
-Bring-your-own-key integration with OpenAI and Claude. Chat with an AI assistant to plan trips for any destination.
+### Ask AI - no API-key setup
 
-- **Multi-provider support** — OpenAI, Claude (Anthropic), and Gemini (Google), switchable in Settings with per-provider keys
-- **Central chat modal** — describe your trip in natural language ("Plan 10 days in Japan for 2, mid-range budget")
-- **Pre-seed from Plan** — click "✨ AI plan" in the Plan wizard to pre-fill a rich prompt from the active route context (editable before sending — no auto-send, no wasted tokens)
-- **Smart defaults** — origin from home country, 2 travelers, 7 days, mid-range budget when not specified
-- **Context condensation** — maintains a structured trip brief + recent messages to save tokens
-- **Finish & Generate** — extracts a structured JSON plan from the conversation; engaging splash screen with rotating progress messages during generation
-- **Cost breakdowns** — per-day cost estimates for flights, hotels, excursions, and transfers
-- **Booking suggestions** — Klook/Viator-style tour recommendations with price, duration, and ratings
-- **Import plans from external AI** — paste a ChatGPT/Claude conversation or share link; multi-strategy parser extracts day-by-day itinerary with prompt improvement suggestions
-- **Save AI plans** — persist generated itineraries in localStorage
-- **Token usage tracking** — running token counter with cost estimate in chat footer (color-coded: green <4K, amber 4K-12K, red >12K); hover for detailed breakdown (input/output tokens, per-provider pricing, estimated USD cost)
-- **Pre-finalization cost estimate** — "Finish & Generate" button shows estimated cost before generating; tooltip with expected additional token usage
-- **Provider pricing reference** — collapsible pricing table in Settings showing per-model input/output rates for all providers
-- **Quota-aware error handling** — provider-specific error messages for rate limits, billing exhaustion, and free tier caps with links to billing pages
-- **Settings modal** — provider selector, API key management with validation, explicit localStorage warning for unencrypted keys, security notice, setup guides
-- **Feature-gated** — behind `llmPlanning` feature flag (enabled by default)
+The offline planner remains the starting point for international trips and domestic India trips. In Review, use **Ask AI** beside a day. Whole-trip **Ask AI** is a secondary toolbar action (inside **Tools** on mobile):
+
+1. Describe the change, or choose **Public transport**, **Late start**, or **Take it easy**.
+2. **Open Google AI Mode** opens another tab with the prepared question, itinerary context and response template already in the search URL. No outbound copying or clipboard permission is needed. Ask follow-up questions there if useful.
+3. Return to the answer step, paste the reply, **Preview changes**, name the version, and **Accept changes**. The initial assistant shows only the question; response and preview appear progressively. Raw prompt/privacy details stay collapsed unless needed.
+
+Only opening the link sends the prepared request to Google. The question and itinerary are included in its URL and may appear in browser history. Google may require sign-in, fall back to ordinary Search or ignore the prefill; AI Mode URL parameters are not a stable API contract. Private trip notes and API keys are not included. Requests exceeding an app-side 8,000-character encoded-URL limit visibly use **Copy & open Google** instead of silently shortening the itinerary; ask about a single day or shorten the question to avoid that fallback. Full prompt copying remains available under privacy details if Google ignores the link. The answer still needs to be copied back manually. An unfinished handoff is saved locally for up to 24 hours. Closing or refreshing leaves the assistant closed; click **Ask AI** for the same day/trip and base version to resume its draft. **Discard draft** removes it.
+
+Day/trip and base-version drafts stay separate. Opening another request does not
+erase one. Up to eight pending drafts are retained without eviction; a full or
+unavailable store shows an unsaved-draft warning instead of replacing older work.
+
+**System Trip is never overwritten.** A compact themed version picker appears beside **Jump** in the existing itinerary toolbar, only after a custom version exists, and switches between System Trip and up to **four named custom versions** for a destination set, home country, scope and party size. There is no additional version row. Names support up to 60 characters; the toolbar label uses width-limited ellipsis while the full name remains in the picker, hover text and screen-reader description. It uses the same menu as other planner controls: an anchored menu on desktop and a bottom sheet on mobile, with the selected version marked and earlier-settings versions unavailable. Start another refinement from any selected custom version; save a new one or explicitly update that version. At the limit, update or delete a version - no oldest-version eviction. **Manage versions** lives inside that picker, with a settings icon, and supports rename and confirmed deletion. Ask AI, its preview, version management and delete confirmation share branded headers, fields and controls; on mobile they slide up as rounded bottom drawers with scrollable content, safe-area spacing and visible save controls. Versions and their selection survive reloads, reopening from My Trips, and full backup/restore.
+
+Refinement changes activities and logistics, not the route's destinations, overnight cities or day counts. Answers must match the request ID, displayed day labels and global day numbers; invalid, mismatched and unchanged answers cannot be accepted. Preview reads as a single-column updated itinerary, with optional **Compare with current plan** for each day, a separate explanation and always-visible naming/acceptance controls. Echoed days retain their original detail. **Budget figures remain original estimates**, not fresh quotes; verify essential transfers, services, opening hours and bookings. Custom versions use the same day renderer, PDF and Share actions. Switch to System Trip for structural adjustments or Cinematic; versions made for earlier day/city settings are retained but not applied to incompatible itineraries.
+
+**Route order** works on mobile and desktop for System Trips with two or more countries/states. It reorders those destinations, not cities within a single destination; custom versions keep their route fixed.
+
+The independent `tripRefinement` feature flag also respects `paidFeatures`. This is a future-paywall capability boundary, **not an implemented payment system or secure entitlement check**. There is currently no Roamwise AI usage charge. Automatic in-app responses are designed, not implemented: Firebase AI Logic can provide a managed Gemini proxy without traveller keys or a bespoke backend. A production paywall needs trusted server-side enforcement. Operator project/quota/privacy setup is still required; consumer Google AI Mode is not the API. See [the automation design](DESIGN.md#automatic-in-app-ai-proposed-not-implemented).
+
+### Settings
+
+Settings contains **General** and **Backup** only. The old provider/key/chat workflow has been removed. Existing retired browser data is left untouched and inert, excluded from new backups; older backups still restore supported travel data. Unknown or retired feature overrides are ignored.
 
 ---
 
@@ -135,14 +141,14 @@ All travel data lives in localStorage. The Settings modal (⚙️) includes a fu
 
 | Action | Format | Scope |
 |---|---|---|
-| **Full Backup** | JSON | Recoverable localStorage data — Recents, country customizations, trips, AI plans, and settings |
+| **Full Backup** | JSON | Recoverable localStorage data — Recents, country customizations, trips, accepted custom versions, and preferences |
 | **Export Countries** | CSV or XLSX | Flat table of stored destination/custom country data with all fields (human-editable) |
 | **Restore Backup** | JSON | Replaces all localStorage data from a previously exported JSON backup |
 | **Import Countries** | CSV | Merges imported countries into your customs (existing entries updated, new ones added) |
 
 - **Save As dialog** — manual exports open native "Save As" file picker (Chrome/Edge) so you can choose where to save; auto-backups silently download to browser's default folder
 - **XLSX export** uses manual Office Open XML construction — no npm dependencies
-- **API keys are excluded** from backup files for security
+- **Temporary refinement drafts and retired provider data are excluded** from backups
 - **Backup reminders** — configurable (daily / weekly / monthly / never). Default: monthly. Overdue backups show a dismissible amber banner at the top
 - **Smart first-launch** — won't nag for backup until user has actual custom data (not just seed data)
 
@@ -200,7 +206,7 @@ Stored in `tp_features` localStorage key. On localhost, use the 🛠 dev panel i
 | Flag | Default | Tier | Description |
 |---|---|---|---|
 | `paidFeatures` | `true` | system | Master gate — enables all premium features. |
-| `llmPlanning` | `true` | paid | AI trip planning (chat, itinerary generation, save plans). Hidden unless `paidFeatures=true`. |
+| `tripRefinement` | `true` | paid | Keyless Google handoff, validated previews and four named custom versions; also requires `paidFeatures=true`. |
 | `pdfExport` | `true` | paid | Export Plan itineraries as PDF. Hidden unless `paidFeatures=true`. |
 | `searchableHomeCountry` | `false` | free | Searchable dropdown with all 197 countries for home country selection |
 | `multiCountryPlanning` | `true` | free | Multi-country planning on `#plan`: the destination picker becomes multi-select (up to `MAX_TRIP_UNITS` = 4) with a "Plan trip →" tray. Every wizard surface **molds itself from the selection** — Basics shows a route timeline (per-stop *recommended* days with the longest stop badged **Anchor**) and vibe pills unioned from every chosen country; **Which places?** presents a consolidated **header card** (a **dropdown country switcher** with a place-count badge — one stop at a time, scaling to any count / long names — trip-wide stats *days · places · countries · budget*, and a **"Who's going"** basis dropdown) over rich per-stop *decision cards* (design "D3": name + "known for" brief + focus-lit experience chips, and a ≈nights · ☀best window · ⚠avoid-window rail, plus a "Top for X" signal, and an **ⓘ** opening a responsive **city detail** — bottom-sheet on mobile / centered modal on desktop — with the full brief, all experience tags and the stay/season windows) in a two-up grid; a single per-country **Filters** control (experiences, popover/bottom-sheet) plus an inline **Sort** dropdown sit above them. Experiences are **per-country** — Basics seeds the trip vibe and each stop inherits it until diverged in Filters; the header stats span the whole route.; the header names the first stops and reveals the full route from a **+N** pill. Enabled by default. The **Your trip** review composes and renders **every** stop as a segmented **"Route Canvas"**: a cross-route jump nav over per-country segments (each with its full rich day-by-day itinerary, an **Adjust drawer** (Shape · Details) for that stop, a cumulative day range, and a collapsible body — the **anchor** stop opens by default while the rest fold into a scannable overview). A single trip-level **levers bar** sits above the stops so each stop header stays clean: a **Route order** control (reorder stops by **drag-and-drop** or keyboard, promote any stop to **anchor**, or one-tap **✨ Auto-arrange** into a sensible nearest-neighbour route from the anchor) and the **jump-to-city** dropdown inline on the same row (the route label already lives in the header; total trip length is a header stat you retune per stop, not a whole-trip lever). Transitions between countries render as **honest border-hop rows** that expand to an informational mode picker (a distance-derived indicative flight time, rail/road marked "varies" since we don't fake per-pair transit data, and a note that hops cost no itinerary days). The cross-route **jump-to-city** menu groups cities by country and, on a dense route, jumping into a collapsed country expands it first so it always lands. The trip-level **"Insights"** rail carries a **Trip readiness** checklist (**scope-aware**: international shows a border-crossing count + honest visa reminder; domestic shows "no visa or border checks" + a "legs between stops" reminder), an **honest budget ledger** (per-country ×nights line items, an italic inter-country/inter-city legs estimate, and a "flights extra" subtotal caveat) with a who's-going switch, per-country seasonality and watch-outs, and a **Notes** scratchpad. |
@@ -217,7 +223,7 @@ Stored in `tp_features` localStorage key. On localhost, use the 🛠 dev panel i
 
 ## Tech Stack
 
-Vite 5 + React 18 + TypeScript + Tailwind CSS + MapLibre GL JS. Zero runtime dependencies beyond React + MapLibre, no backend, and no routing or state libraries. The codebase is split into a platform-agnostic `src/core/` layer (types, storage ports/adapters, feature flags, pure trip/data utilities), web-only `src/hooks/` layer for React state/hooks, and `src/data/` / `src/utils/` for app-specific loaders and browser helpers. Async UI loaders use stale-request guards before committing fetched data so fast panel/view switches cannot overwrite the current selection. Offline itinerary content lives in `data/rules/` as 199 JSON files (198 country rule chunks + `index.json`) that lazy-load on demand, while Vitest + `@testing-library/react` cover the app with unit tests for hooks/utils/providers and P0 integration tests for key component flows (view rendering, filtering, trip planning and saved-trip management).
+Vite 5 + React 18 + TypeScript + Tailwind CSS + MapLibre GL JS. Zero runtime dependencies beyond React + MapLibre, no backend, and no routing or state libraries. The codebase is split into a platform-agnostic `src/core/` layer (types, storage ports/adapters, feature flags, pure trip/data utilities), web-only `src/hooks/` layer for React state/hooks, and `src/data/` / `src/utils/` for app-specific loaders and browser helpers. Async UI loaders use stale-request guards before committing fetched data so fast panel/view switches cannot overwrite the current selection. Offline itinerary content lives in `data/rules/` as 199 JSON files (198 country rule chunks + `index.json`) that lazy-load on demand, while Vitest + `@testing-library/react` cover the app with unit tests for hooks/utils and P0 integration tests for key component flows (view rendering, filtering, trip planning and saved-trip management).
 
 ### Testing & Coverage
 
@@ -234,10 +240,11 @@ Coverage thresholds are enforced in `vite.config.ts`:
 - `src/core/data/**` — 60% across the board
 - `src/hooks/**` — 60% statements/functions, 55% branches
 - `src/utils/**` — 60% statements/functions, 50% branches
-- `src/components/**` — 4% statements/functions, 2% branches (temporary floor while UI integration coverage is expanded)
+- Global floors: 92% statements/lines, 87% branches, 88% functions
+- `src/components/**` — 80% statements/lines/branches, 75% functions
 
 Current testing status:
-- Total statement coverage is ~90% (1159 tests). The `ai` folder, shared Plan/itinerary components, the Trips view, the Plan landing picker (search + "When?" month re-rank + region browse), and the platform-backup stack (`core/platform/*`, `core/adapters/backup/*`, `StorageLocationCard`) are now covered. `importParser`, `useChatSession`, `core/storage`, and `App.tsx` orchestration (incl. pull-to-refresh, cross-tab storage sync, mobile nav) are unit/integration-covered.
+- Run `npm run test:coverage` for current totals rather than relying on a historical test count. The suite covers the AI handoff protocol, persistence/quotas, custom versions, preview/acceptance, active-route PDF consistency, sharing-cache invalidation and backup round-trips, alongside existing planner and platform-backup coverage.
 - Reusable test helpers for localStorage seeding, hash navigation setup, and deterministic timer control (`src/test/testUtils.ts`)
 - Remaining lower-coverage surfaces: maplibre-heavy `ItineraryCinematic` / `MapView` / `HoverCard` and `App.tsx` orchestration — with these covered, the `src/components/**` thresholds can be tightened.
 
@@ -257,20 +264,7 @@ The `scripts/check-new-coverage.sh` script compares changed files against the co
 
 The build uses manual chunk splitting and `React.lazy()` code-splitting to keep the initial load fast:
 
-| Chunk | Size | Gzipped | Loading |
-|---|---|---|---|
-| App code | ~217 KB | ~62 KB | Initial |
-| MapLibre GL | 802 KB | 217 KB | Initial, cached across deploys |
-| React vendor | 141 KB | 45 KB | Initial, cached across deploys |
-| ChatModal | 38 KB | 13 KB | Lazy — on first AI chat open |
-| ItineraryCinematic | 42 KB | 11 KB | Lazy — on cinematic mode |
-| SettingsModal | 15 KB | 4 KB | Lazy — on settings open |
-| AiItineraryModal | 14 KB | 4 KB | Lazy — on AI plan result |
-| FreTour | 14 KB | 4 KB | Lazy — on first-run tour |
-| 198 country rules | ~10 KB each | ~4 KB | Lazy — on country select |
-| CSS | 123 KB | 19 KB | Initial |
-
-MapLibre and React are split into separate vendor chunks that cache independently. Heavy modals and overlays are lazy-loaded via `React.lazy()` + `Suspense`, moving ~123 KB out of the initial bundle. Seed country enrichment uses `requestIdleCallback` chunking (10 per batch) so the first paint is never blocked by data hydration.
+MapLibre and React use independently cached vendor chunks. Plan, Settings, Cinematic and the first-run tour are lazy-loaded, as are country rules and PDF-sharing helpers. Legacy chat/provider/result chunks are no longer shipped. Run `npm run build` for current chunk sizes rather than relying on historical totals. Seed enrichment uses idle-time batches to avoid blocking first paint.
 
 ### Error Handling & Bug Reports
 
@@ -306,14 +300,12 @@ Deploy `dist/` to Netlify, Vercel, or GitHub Pages (free tier — no server need
 
 | Duration | Wow Factor | Feature | Category | Description |
 |----------|-----------|---------|----------|-------------|
-| 🟢 Short | ⭐⭐⭐ | Cinematic for AI plans | AI | Fuzzy city name matching + AI lat/lng fallback so cinematic works for imported plans |
+| Short | High | Low-burden monetization | Product | Evaluate disclosed affiliate links and optional trip-pass convenience features; keep offline planning free. See `TODO_Notes.md`. No checkout is implemented. |
+| Medium | High | Managed in-app refinement | AI | Managed Gemini transport, structured replies and automatic preview; Firebase proxy for a limited pilot, trusted gateway for paid entitlements and strict usage budgets. See DESIGN. |
 | 🟢 Short | ⭐⭐ | Budget currency toggle | UX | Convert ₹ to USD / EUR / AUD |
-| 🟡 Medium | ⭐⭐⭐ | Import parser quality | AI | Better ChatGPT link extraction, React Router stream data, entity cleanup |
 | 🟡 Medium | ⭐⭐ | Calendar sync | Export | Export itinerary as `.ics` file |
-| 🟡 Medium | ⭐⭐ | Enriched AI response schema | AI | lat/lng per city, transport type per leg in LLM output |
 | 🔴 Long | ⭐⭐⭐⭐ | Travel stats page | Analytics | Continents, total days, spend, heatmap timeline |
 | 🔴 Long | ⭐⭐⭐ | Community itineraries | Social | Import/export rule data for sharing |
 | 🔴 Long | ⭐⭐ | Seasonal flight cost hints | Data | Rough fare ranges from public sources |
-| 🔴 Long | ⭐⭐ | Voice input for chat | AI | Speak trip requests instead of typing |
 | 🔴 Long | ⭐ | Real-time pricing | Integration | Flights/hotels API integration |
 | 🔴 Long | ⭐ | Social layer | Social | Follow friends, see where they've been |

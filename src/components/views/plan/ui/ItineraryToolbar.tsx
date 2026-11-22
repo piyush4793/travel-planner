@@ -19,22 +19,22 @@ type Props = {
   /** Enable the cinematic control (caller owns the route-mappable guard). */
   canCinematic?: boolean;
   onCinematic?: () => void;
-  onPlanWithAi?: () => void;
+  onRefineTrip?: () => void;
 };
 
 /**
  * The slim, low-emphasis secondary action toolbar under a guided itinerary:
- * Cinematic, PDF, and AI plan. (Share is promoted to the wizard header, left of
+ * Cinematic, PDF, and Ask AI. (Share is promoted to the wizard header, left of
  * favourites, so it is never buried.) Icon + tiny label peers, evenly distributed.
  * Shared by the multi-country Route Canvas so the actions stay identical across
  * single + multi. Each optional control renders only when its capability/flag is
  * available, so the bar never shows dead CTAs; when none is available it renders
  * nothing.
  */
-function ItineraryToolbarInner({ country, plan, homeCountry, routeStops, canCinematic, onCinematic, onPlanWithAi }: Props) {
+function ItineraryToolbarInner({ country, plan, homeCountry, routeStops, canCinematic, onCinematic, onRefineTrip }: Props) {
   const showCinematic = !!canCinematic && !!onCinematic;
   const canExportPdf = isEnabled("pdfExport");
-  if (!showCinematic && !canExportPdf && !onPlanWithAi) return null;
+  if (!showCinematic && !canExportPdf && !onRefineTrip) return null;
 
   return (
     <div className="flex items-stretch gap-0.5 p-1.5">
@@ -58,14 +58,15 @@ function ItineraryToolbarInner({ country, plan, homeCountry, routeStops, canCine
           PDF
         </button>
       )}
-      {onPlanWithAi && (
+      {onRefineTrip && (
         <button
-          onClick={onPlanWithAi}
-          aria-label="Plan this trip with your own AI provider"
+          onClick={onRefineTrip}
+          aria-label="Ask AI about the whole trip"
+          aria-haspopup="dialog"
           className="focus-ring-emerald flex flex-1 flex-col items-center gap-0.5 rounded-lg py-2 text-[10px] font-semibold text-ink-2 transition-colors hover:bg-surface-2"
         >
           <span aria-hidden="true" className="text-lg leading-none">✨</span>
-          AI plan
+          Ask AI
         </button>
       )}
     </div>

@@ -59,4 +59,13 @@ describe("buildShareText", () => {
     const text = buildShareText(COUNTRY, "India", PLAN);
     expect(text).not.toContain("Cities: Delhi, Jaipur");
   });
+
+  it("includes accepted custom activities and estimate caveats only when requested", () => {
+    const custom = { ...PLAN, warning: "Original estimate", days: [{ ...PLAN.days[0], activities: ["Tram to the park"], planNote: "Verify timetable" }] };
+    const text = buildShareText(COUNTRY, "India", custom, true);
+    expect(text).toContain("- Tram to the park");
+    expect(text).toContain("Verify timetable");
+    expect(text).toContain("Original estimate");
+    expect(buildShareText(COUNTRY, "India", custom)).not.toContain("- Tram");
+  });
 });

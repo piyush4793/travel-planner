@@ -42,6 +42,7 @@ export function useItineraryShare(
   homeCountry: string,
   plan?: TripPlan | null,
   routeStops?: PdfRouteStop[],
+  includeActivities = false,
 ): ItineraryShare {
   const [status, setStatus] = useState<ShareStatus>("idle");
   const timerRef = useRef<number>(0);
@@ -56,9 +57,8 @@ export function useItineraryShare(
   const canAttachPdf = !!plan && isEnabled("pdfExport") && supportsFileShare();
 
   const contentSig = useCallback((): string => {
-    const stops = routeStops?.map((s) => `${s.name}:${s.dayCount}`).join("|") ?? "";
-    return [country.name, homeCountry, plan?.duration, plan?.costPerPerson, plan?.days.length, stops].join("~");
-  }, [country.name, homeCountry, plan, routeStops]);
+    return JSON.stringify([country, homeCountry, plan, routeStops]);
+  }, [country, homeCountry, plan, routeStops]);
 
   // Render + cache the PDF blob for the current content, reusing an in-flight or
   // matching render. Returns the blob promise so callers can await it.
@@ -107,7 +107,7 @@ export function useItineraryShare(
   }, [flagCopied]);
 
   const share = useCallback(async () => {
-    const text = buildShareText(country, homeCountry, plan);
+    const text = buildShareText(country, homeCountry, plan, includeActivities);
     const url = appUrl();
     const title = `Trip to ${country.name}`;
 
@@ -146,7 +146,7 @@ export function useItineraryShare(
 
     // 3. Clipboard fallback (desktop).
     await copyText(`${text}\n\n${url}`);
-  }, [country, homeCountry, plan, canAttachPdf, ensurePdfBlob, copyText]);
+  }, [country, homeCountry, plan, canAttachPdf, ensurePdfBlob, copyText, includeActivities]);
 
   return { share, prefetch, status };
 }
