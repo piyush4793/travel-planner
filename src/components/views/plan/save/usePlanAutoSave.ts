@@ -16,7 +16,7 @@ const SAVE_SETTLE_MS = 2500;
 
 type Params = {
   /** Persist the composed trip (single or multi) as a self-contained snapshot. */
-  onSaveTrip?: (snapshot: Omit<SavedTrip, "id" | "favorite">) => void;
+  onSaveTrip?: (snapshot: Omit<SavedTrip, "id" | "favorite">) => boolean | void;
   /** True while the wizard is on the Review step. */
   onReviewStep: boolean;
   /** The primary stop's live plan (null until rules load). */
@@ -121,8 +121,11 @@ export function usePlanAutoSave({
     // never re-saves, never re-toasts.
     const prevSig = savedTripSig.current;
     if (prevSig === sig) return;
+    if (onSaveTrip(snapshot) === false) {
+      setShowSavedToast(false);
+      return;
+    }
     savedTripSig.current = sig;
-    onSaveTrip(snapshot);
 
     const basisChanged = prevBasisRef.current !== budgetBasis;
     prevBasisRef.current = budgetBasis;

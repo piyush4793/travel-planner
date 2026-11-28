@@ -1,7 +1,8 @@
 import { useEffect, useRef, useCallback, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { useBreakpoint } from "../../hooks/useBreakpoint";
 import { useBackDismiss } from "../../hooks/useBackDismiss";
+import { useDeviceBack } from "../../hooks/useDeviceBack";
+import { useEscapeDismiss } from "@/hooks/useEscapeDismiss";
 
 type Props = {
   open: boolean;
@@ -41,25 +42,17 @@ export default function ModalShell({
 }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<Element | null>(null);
-  const isMobile = useBreakpoint() === "mobile";
+  const deviceBack = useDeviceBack();
 
   const safeClose = useCallback(() => {
     if (!preventClose) onClose();
   }, [preventClose, onClose]);
 
-  // On mobile, let the device Back button dismiss the modal before navigating.
-  // safeClose honors preventClose, so a locked modal stays open on Back too.
-  useBackDismiss(open && isMobile, safeClose);
+  // On phones and in the Android app, let device Back dismiss the modal before
+  // navigating. safeClose honors preventClose, so a locked modal stays open on Back too.
+  useBackDismiss(open && deviceBack, safeClose);
 
-  // Escape key handler
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.stopPropagation(); safeClose(); }
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [open, safeClose]);
+  useEscapeDismiss(open, safeClose);
 
   // Scroll lock + focus management
   useEffect(() => {
@@ -69,7 +62,7 @@ export default function ModalShell({
     document.body.style.overflow = "hidden";
 
     // Focus first focusable element inside
-    requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
       const el = dialogRef.current;
       if (!el) return;
       if (el.contains(document.activeElement)) return;
@@ -80,6 +73,7 @@ export default function ModalShell({
     });
 
     return () => {
+      cancelAnimationFrame(frame);
       document.body.style.overflow = prev;
       const target = returnFocusRef?.current ?? previousFocusRef.current;
       if (target instanceof HTMLElement) {

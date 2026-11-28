@@ -1,8 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useSavedTrips } from "@/hooks/useSavedTrips.ts";
 import { LS_KEYS } from "@/core/lsKeys.ts";
 import type { SavedTrip } from "@/core/utils/savedTrips.ts";
+import { getStorageAdapter, setStorageAdapter } from "@/core/storage";
 
 function snapshot(name: string, over: Partial<Omit<SavedTrip, "id" | "favorite">> = {}) {
   return {
@@ -17,7 +18,70 @@ function snapshot(name: string, over: Partial<Omit<SavedTrip, "id" | "favorite">
 }
 
 describe("useSavedTrips", () => {
+  const storage = getStorageAdapter();
   beforeEach(() => localStorage.clear());
+  afterEach(() => setStorageAdapter(storage));
+
+  it("does not claim a dropped write succeeded, and can retry the same change", () => {
+    let writable = false;
+    setStorageAdapter({
+      getItem: (key) => storage.getItem(key),
+      setItem: (key, value) => { if (writable) storage.setItem(key, value); },
+      removeItem: (key) => storage.removeItem(key),
+    });
+    const { result } = renderHook(() => useSavedTrips());
+    act(() => expect(result.current.upsert(snapshot("Japan"))).toBe(false));
+    expect(result.current.savedTrips).toEqual([]);
+    expect(result.current.saveError).toBe(true);
+    writable = true;
+    act(() => expect(result.current.retrySave()).toBe(true));
+    expect(result.current.savedTrips[0].name).toBe("Japan");
+    expect(result.current.saveError).toBe(false);
+  });
+
+  it("preserves both rapid writes before a React render", () => {
+    const { result } = renderHook(() => useSavedTrips());
+    act(() => {
+      result.current.upsert(snapshot("Japan"));
+      result.current.upsert(snapshot("Italy"));
+    });
+    expect(result.current.savedTrips.map((trip) => trip.name)).toEqual(["Italy", "Japan"]);
+  });
+
+  it("preserves a failed save when deleting an older trip to free space", () => {
+    const { result } = renderHook(() => useSavedTrips());
+    act(() => result.current.upsert(snapshot("Italy")));
+    const oldId = result.current.savedTrips[0].id;
+    let writable = false;
+    setStorageAdapter({
+      getItem: (key) => storage.getItem(key),
+      setItem: (key, value) => { if (writable) storage.setItem(key, value); },
+      removeItem: (key) => storage.removeItem(key),
+    });
+    act(() => result.current.upsert(snapshot("Japan")));
+    writable = true;
+    act(() => result.current.remove(oldId));
+    expect(result.current.savedTrips.map((trip) => trip.name)).toEqual(["Japan"]);
+    expect(result.current.saveError).toBe(false);
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.SAVED_TRIPS) ?? "[]")[0].name).toBe("Japan");
+  });
+
+  it("merges later edits into a pending save instead of discarding it", () => {
+    let writable = false;
+    setStorageAdapter({
+      getItem: (key) => storage.getItem(key),
+      setItem: (key, value) => { if (writable) storage.setItem(key, value); },
+      removeItem: (key) => storage.removeItem(key),
+    });
+    const { result } = renderHook(() => useSavedTrips());
+    act(() => result.current.upsert(snapshot("Japan")));
+    act(() => result.current.upsert(snapshot("Italy")));
+    act(() => result.current.toggleFavoriteByName("Japan"));
+    writable = true;
+    act(() => result.current.retrySave());
+    expect(result.current.savedTrips.map((trip) => trip.name)).toEqual(["Italy", "Japan"]);
+    expect(result.current.savedTrips[1].favorite).toBe(true);
+  });
 
   it("adds a new trip newest-first and persists it", () => {
     const { result } = renderHook(() => useSavedTrips());

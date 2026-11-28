@@ -40,9 +40,13 @@ export const opfsBackupTarget: BackupTargetPort = {
   async readLatest(): Promise<BackupRecord | null> {
     const root = opfsRoot();
     if (!root) return null;
-    const appDir = await openAppDir(await root, false);
-    if (!appDir) return null;
-    return readFileInDir(appDir, BACKUP_FILENAME);
+    try {
+      const appDir = await openAppDir(await root, false);
+      if (!appDir) return null;
+      return await readFileInDir(appDir, BACKUP_FILENAME);
+    } catch {
+      return null; // storage access denied or unavailable
+    }
   },
 
   async location(): Promise<string> {

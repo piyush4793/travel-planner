@@ -10,18 +10,19 @@ For features, setup, and user-facing docs, see [README.md](./README.md).
 
 | Concern | Choice | Why |
 |---|---|---|
-| Build | **Vite 5** | Fast HMR, static output |
+| Build | **Vite 7** | Fast HMR, static output; Node 22.12+ LTS or 24+ |
 | UI | **React 18 + TypeScript** | Component model + type safety |
 | Styling | **Tailwind CSS** | Utility-first, zero runtime |
-| Map | **MapLibre GL JS** | Free OSM fork, no token |
+| Map | **MapLibre GL JS 6** | Free OSM fork, no token; loaded only for Cinematic |
 | Tiles | **Carto Voyager** | Free vector tiles, no API key |
 | Images | **Wikimedia Commons API** | Free, CORS-enabled |
 | State | **Custom hooks + localStorage** | No external state library |
 | Routing | **URL hash** | Zero deps, back/forward works |
 | Data | **Local JSON** | Ships with app, works offline |
-| Tests | **Vitest** | Unit + integration coverage with Testing Library |
+| Tests | **Vitest 4** | Unit + integration coverage with Testing Library |
 
-**Zero runtime dependencies** beyond React + MapLibre. No routing library, no state management library.
+No routing or state-management library. PDF utilities and Capacitor plugins are
+isolated behind lazy/platform boundaries; the native shell reuses the same UI.
 
 ---
 
@@ -70,7 +71,7 @@ src/
 │   ├── pdfExport.ts               # Print-to-PDF via hidden iframe (mobile: new tab); emerald/serif theme; brand logo letterhead; multi-stop section bands with per-country practical notes; emoji flags + icons in header/section titles; footer "Plan your own trip" app link. Also exports buildItineraryHtml() — the single source-of-truth itinerary document reused by the Share PDF
 │   ├── pdfModel.ts                # Pure shared model both PDF paths consume: slices composed days into per-stop sections carrying each stop's own note + diet block (scope-agnostic, unbounded)
 │   ├── pdfDocument.ts             # Styled PDF Blob for native file share (lazy chunk): rasterises the SAME buildItineraryHtml() the Export path prints via html2canvas → jsPDF addImage, so the shared PDF is pixel-identical to Export; paginate() breaks pages at card boundaries so a day/section/notes card never splits across a page (a card taller than a page is hard-split). Trade-off: rasterised text isn't selectable/searchable
-│   ├── brandLogo.ts              # Roamwise brand mark (src/assets/brandMark.png) as an inlined base64 data URL for the PDF letterhead; force-inlined by vite.config assetsInlineLimit (Vite 5 has no ?inline query)
+│   ├── brandLogo.ts              # Roamwise brand mark (src/assets/brandMark.png) force-inlined by vite.config assetsInlineLimit for the PDF letterhead
 │   ├── wikiImages.ts              # Wikimedia Commons image fetch + cache
 │   ├── vehicleMarkers.ts          # Cinematic vehicle SVG assets + DOMParser-based node builder (no innerHTML)
 │   ├── mapMarkers.ts              # Pure MapView marker element + hover-geometry helpers (unit-tested)
@@ -211,6 +212,8 @@ Default trip length starts from rule `recDays`. The day slider then feeds `planI
 
 Two-tier gating lives in `src/core/featureFlags.ts`. Paid features require both `paidFeatures=true` and the individual flag to be enabled.
 
+**Owner release control.** Values come from `RELEASE_FEATURES[RELEASE_TARGET]` in `src/core/release/releaseConfig.ts`; `RELEASE_TARGET` is compiled in from the Vite mode (`web` by default, `android` for `vite build --mode android`). `resolveFeatureFlags(target, overridesAllowed, stored)` is pure: production builds return the release row unchanged, while Vite dev builds (`import.meta.env.DEV`) apply allow-listed `tp_features` overrides from the Dev Flags panel. The panel is lazy-loaded only in dev (absent from production bundles), and `setFeatureFlag` is a no-op outside dev. Backups still carry `tp_features` for compatibility, but production ignores it. These are local build controls, not entitlement security: a live kill switch would need a trusted remote config service, and a paid unlock would need Play Billing with server-side verification. User preferences (home country, budget basis, backup cadence) stay in their own keys.
+
 | Flag | Default | Tier | Description |
 |---|---|---|---|
 | `paidFeatures` | `true` | system | Master gate for premium features |
@@ -291,6 +294,8 @@ Destination detail lives in the Plan wizard: Places cards and `CityDetailModal` 
 ### Cinematic map
 
 Reuses the main MapLibre instance via `mainMapRef`. Disables user interaction on mount, adds GeoJSON route sources, animates fly-through with rAF, restores on close.
+
+**On-demand map (MapLibre 6).** `App` does not mount `MapView` until the first animated cinematic (`onCinematicChange(true)` and no reduced-motion preference), then keeps it. `MapView` reports `onMapReady(map)` only after the style's `load` event, and `onMapError()` when the constructor throws (MapLibre 6 needs WebGL2) or the style fails before loading (e.g. offline). `App` tracks `mapStatus` (`idle → ready | failed`) and passes it to `PlanView`; `ItineraryCinematic` shows "Loading map…" and re-runs its main effect when `mapReady` flips, and a failed map renders `CinematicOverview` instead. A failed map is retried on the next cinematic. MapLibre 6 resolves its worker beside its own module URL, which bundling breaks, so `MapView` imports `maplibre-gl-worker.mjs?url` and calls `setWorkerUrl()` before creating the map. The map is wrapped in a scoped `ErrorBoundary` so a chunk/runtime failure degrades to the overview instead of the app-wide crash screen.
 
 **Scope-agnostic route model** (`cinematic/engine.ts`): the animation consumes a pure, prebuilt **`CinematicRoute`** rather than a single `country`+`rule`, so single-country, multi-country, and a future domestic (India states/cities) scope all play through the same shell — a data swap, not a rewrite. Key pieces:
 - `buildSegmentStops(plan, cities, rule)` — the lower-level primitive that groups one unit's days into ordered `CityStop`s, resolving coordinates from the supplied city list. It knows nothing about "country", so any `LoadedUnit`-shaped source flows through unchanged. `buildCityStops(plan, country, rule)` is a thin single-country wrapper.
@@ -678,6 +683,28 @@ Auto-backup is routed to a **capability-based** destination so app data stays fi
 - `src/core/ports/BackupTargetPort.ts` + `src/core/adapters/backup/*` — swappable targets implementing `write` / `readLatest` / `configure` / `location`. Every persistent target stores data inside a dedicated `Roamwise/` app folder (created on demand via the shared `appDir.ts` helper) as a stable `roamwise-backup-latest.json`, so backups are grouped and re-readable. Filesystem persists the chosen `FileSystemDirectoryHandle` in IndexedDB (`handleStore.ts`) and re-verifies read/write permission.
 - `src/utils/backup.ts` — `backupToTarget()` requests `navigator.storage.persist()` then writes via the active target (falling back to a download if not ready); `autoBackupToTargetIfOverdue()`, `restoreFromTarget()`, `canAutoImport()`, `hasAnyLocalData()`, and `getBackupTargetKind`/`setBackupTargetKind` support the flow. The serialized `BACKUP_KEYS` set covers all recoverable trip data — Recents (`tp_my_list`), custom destinations + tombstones, home country, **budget basis (party size)**, **saved trips (My Trips, including their saved-trip favorites)**, feature flags and accepted custom versions — each shape-validated on restore; temporary refinement drafts and retired provider data are excluded. Saved trips therefore survive backup/restore and re-appear in the My Trips dashboard.
 - `App.tsx` — on mount, backs up overdue data, or on a fresh/empty device **offers** (never silently applies) a one-click restore when a backup is readable. Settings → Backup shows the active location and controls via `StorageLocationCard`.
+- **Honest outcomes.** `saveLS()` verifies each write by read-back (the web adapter swallows quota errors), so callers get `false` when nothing was stored. Restore (`applyBackup`/`importFullBackup`) snapshots the keys it touches, verifies every write and, on failure, removes what it changed and puts the originals back, reporting whether that rollback was complete. Manual exports go through `core/platform/fileExport.ts`: `saveFile()` returns `saved` (picker write closed), `downloaded` (browser download), `shared` (Android share sheet) or `cancelled`; only `saved`/`downloaded` stamp `LAST_BACKUP`. Backup/CSV files above 10 MB/5 MB are rejected before `FileReader` runs. Target `readLatest()` implementations return `null` on storage errors.
+
+### Platform seam (web and Android)
+
+The web app and the Capacitor Android app share all product code. Platform differences sit behind a small seam in `src/core/platform/`:
+- `runtime.ts` — `isNativeApp()`: compile-time `false` for the web target; in the Android build it checks the bridge Capacitor injects (`androidBridge`, the same signal `@capacitor/core` uses). No shared module imports `@capacitor/*` statically, so the web entry chunk carries no Capacitor code (plugin web stubs are emitted as never-loaded lazy chunks).
+- `nativeRuntime.ts` — hardware Back → `history.back()` while the overlay sentinel/wizard history exists, else `App.minimizeApp()`; a capture-phase-safe document click handler opens external http(s) links with `@capacitor/browser` after the link's own React handler ran.
+- `nativeShare.ts` — share sheet for text and files. Files are written as base64 to `cache/roamwise-shares/<uuid>/<sanitized name>` (pruned after 24 h); the whole read-write-share sequence is exclusive, and plugin cancellation maps to `AbortError`.
+- `fileExport.ts` — `saveFile()` / `downloadFile()` used by backups, CSV/XLSX and the download backup target.
+- `hooks/useDeviceBack.ts` — overlays register device Back when the layout is phone-sized **or** the app is native (tablets/landscape). `ModalShell`, `FilterChip`, `HomeCountrySelector` and `PlanPopover` use it; `PlanDialog` registers its own guard only where ModalShell does not; `PlanMenu`'s desktop portal keeps its own registration.
+- `hooks/useEscapeDismiss.ts` — one last-opened-first Escape stack spans modal portals, menus, filters and Jump. Consumed input events and locked foreground dialogs never dismiss an underlying overlay. Jump also registers device Back above the wizard guard.
+- Native-only behaviour elsewhere is limited to: no service worker or PWA install prompt, the public web URL for app sharing (`PUBLIC_WEB_URL`), OPFS-only private backups (share-sheet exports never stamp `LAST_BACKUP`), no file-input `accept` filter (Capacitor's chooser crashes on API 24-28), native PDF share instead of `window.print()`, and `useHashView` replacing (not pushing) an invalid landing hash so Back at the root backgrounds the app.
+
+Android project (`android/`, Capacitor 8.6, minSdk 24, target/compile 36): application ID `io.github.piyush4793.roamwise` (single source in `app/build.gradle`, mirrored in `capacitor.config.ts` and checked by `src/test/core/release/androidConfig.test.ts`), `versionName` from `package.json`, versionCode `major×10^7 + minor×10^5 + patch×100 + build`, optional upload signing from env/`keystore.properties`, debug `applicationIdSuffix ".debug"`, FileProvider limited to `cache/roamwise-shares/`, `INTERNET` as the only app-declared permission (the merged manifest also includes AndroidX's app-scoped signature permission), Auto Backup limited to end-to-end-encrypted cloud backups on Android 12+, `androidScheme: "https"`/`hostname: "localhost"` pinned (the origin owns all WebView data), and `minWebViewVersion: 109` with an offline `native-webview-error.html`.
+
+The web build's `scripts/offlineShell.ts` injects entry/static dependencies, CSS
+and boot-critical lazy PlanView/FreTour into a content-versioned worker precache.
+It excludes optional maps/PDF and the lazy destination rules; web destination
+availability offline therefore depends on prior loading. Android bundles all
+rules locally. Updates remain deferred until existing tabs close.
+The reduced-motion Cinematic wrapper uses map types only; its animated child
+acquires the runtime asynchronously and cancels late acquisition on unmount.
 
 ### Lifecycle prompts
 
@@ -727,7 +754,7 @@ Reusable coverage slash command:
   - hash-route setup
   - deterministic timer control for timing-sensitive UI tests
 - Current threshold policy remains strict for domain logic (`core/utils`, hooks, utils) and intentionally permissive for broad UI shells (`src/components/**`) until additional integration coverage lands.
-- **Hard commit gate:** global floors of **92% statements/lines, 87% branches and 88% functions** are enforced by `vitest run --coverage` (thresholds in `vite.config.ts`), wired into both the pre-commit hook and `npm run validate`. Never lower these floors. Backup targets are tested against a reusable fake File System (`src/test/support/fakeFileSystem.ts`) covering permissions, the dedicated `Roamwise/` app folder, and read/write round-trips.
+- **Hard commit gate:** global floors of **93% statements, 95% lines, 87% branches and 92% functions** are enforced by `vitest run --coverage` (thresholds in `vite.config.ts`), wired into both the pre-commit hook and `npm run validate`. Never lower these floors. Backup targets are tested against a reusable fake File System (`src/test/support/fakeFileSystem.ts`) covering permissions, the dedicated `Roamwise/` app folder, and read/write round-trips.
 
 ### Testing expansion plan (Phase 2 complete)
 
@@ -753,6 +780,7 @@ Per phase:
 ## Performance
 
 - **Code splitting**: Plan, Settings, Cinematic and the first-run tour are lazy-loaded; retired chat/provider/result chunks are not shipped. Run the production build for current sizes.
+- **On-demand map**: MapLibre 6 (~1.1 MB chunk + ~0.56 MB worker) and its WebGL context load only for an animated Cinematic, not at startup; CARTO receives no request until then.
 
 - **Idle-time enrichment**: `useCountryStore` enriches seed countries in `requestIdleCallback` chunks of 10 — first paint renders instantly with minimal seed objects, cards progressively hydrate. Any destination recorded in Recents (e.g. India, `inSeed: false`) is enriched on demand from its rule JSON, so tracked destinations show real budget/months/experiences — Recents are independent of the seed set. Bare catalog stubs are transparently upgraded to enriched data without discarding user edits.
 - **Rule lazy-loading**: 199 JSON files in `data/rules/` loaded on demand via `import.meta.glob`, cached at module level in `useCountryRule`
@@ -768,3 +796,59 @@ Per phase:
 - Rounded: cards `rounded-xl`, chips `rounded-full`, inputs `rounded-lg`
 - Spacing: section gaps `space-y-5`, inner card `space-y-3.5`
 - Custom keyframes live in `src/index.css` (currently 8), not Tailwind config
+# Android release hardening
+
+Web and native builds share the React UI, pure planning engines and persistence
+models. `src/core/platform/runtime.ts` is the platform capability seam;
+`nativeRuntime`, `nativeShare` and `fileExport` isolate bridge lifecycle, external
+navigation, exclusive sharing, cache retention and export outcomes. Android uses
+the stable `https://localhost` origin; changing it after shipping loses access to
+that origin's saved data. WebView 109 is the supported native floor.
+
+Release gates are owner-controlled, per-target build configuration, not preferences
+or purchase entitlements. Production builds ignore local overrides and fail when
+`NODE_ENV` is not production. A future paid unlock requires trusted purchase
+verification; no billing backend, paid API, analytics or ads are activated.
+
+Pull-request CI validates the web app and unsigned Android artifacts independently.
+The changelog check requires an Unreleased entry. The existing Pages workflow
+deploys only the web `dist/` output on a push to `main`; native assets remain in
+`dist-native/`. Successful CI and Pages deployment do not constitute a signed
+Android release, physical-device QA or Play approval.
+
+Cinematic has its own free `cinematic` release gate: enabled for web builds
+(including phone browsers), disabled for Android builds. The itinerary toolbar
+hides its action and `usePlanCinematic` rejects opening a journey when disabled,
+so no cinematic map is activated. Turning the gate off also closes an active
+journey without restoring it when re-enabled. This is target policy, not a
+viewport-width check; owners can change either target in `RELEASE_FEATURES`.
+
+Android's `MainActivity` owns the WebView's system-bar and display-cutout bounds,
+including full-screen body portals such as Settings. Capacitor SystemBars inset
+handling is disabled to avoid competing inset owners: its `native` mode can pass
+bars through on WebView 140+ with `viewport-fit=cover`. Native padding and forwarded
+insets are coordinated rather than adding a guessed status-bar height in CSS.
+Keyboard resizing remains native (`adjustResize`); web layout is unchanged.
+Rotation, keyboard and gesture/three-button navigation still require device QA.
+
+Production HTML has a restrictive script CSP; printing binds event handlers from
+the parent instead of embedding executable inline HTML. Map loading is explicit,
+bounded and fails gracefully without WebGL2/network. Cinematic waits release their
+listeners on completion, timeout and teardown. Web service-worker updates wait for
+existing app tabs to close and never reload an active editor.
+
+Saved-trip mutations verify storage before publishing state, preserve failed
+changes for explicit retry, merge subsequent mutations into that pending state
+and suppress false save confirmations. Destructive restore confirmation uses the
+shared alertdialog shell while the underlying Settings shell stays locked. Backup restore
+verifies writes and attempts rollback; an incomplete rollback is reported rather
+than described as atomic success. See README's release checklist and the audit
+report for measured validation and remaining owner/device/store steps.
+
+Startup backup/probe work is one shared promise with separately cancelled effect
+subscriptions, so React Strict Mode cannot discard its result or duplicate the
+operation. Pointer cancellation clears route-drag state without committing order.
+The home selector shares one close helper, restores its trigger for keyboard/Back
+dismissal, preserves outside-click focus and keeps empty-result navigation unset.
+Vitest defaults to two workers; the direct `test:coverage` entry forwards explicit
+worker, pool and timeout flags rather than passing them to a trailing shell command.

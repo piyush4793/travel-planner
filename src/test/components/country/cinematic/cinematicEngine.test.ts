@@ -17,11 +17,31 @@ import {
   rotateIconToHeading,
   removeTransportMarker,
   rafAnimate,
+  waitForMapEvent,
   HOME_COORDS,
   HOME_CITY,
 } from "@/components/country/cinematic/engine.ts";
 import type { TripPlan } from "@/core/utils/tripPlans.ts";
 import type { Country } from "@/core/types.ts";
+import type { Map as LibreMap } from "maplibre-gl";
+
+describe("map event lifecycle", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each(["event", "timeout", "abort"] as const)("releases the listener and timer after %s", async (end) => {
+    vi.useFakeTimers();
+    const map = { once: vi.fn(), off: vi.fn() };
+    const controller = new AbortController();
+    const pending = waitForMapEvent(map as unknown as LibreMap, "idle", 2500, controller.signal);
+    const finish = map.once.mock.calls[0][1] as () => void;
+    if (end === "event") finish();
+    else if (end === "timeout") await vi.advanceTimersByTimeAsync(2500);
+    else controller.abort();
+    await pending;
+    expect(map.off).toHaveBeenCalledWith("idle", finish);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
 
 describe("easeInOut", () => {
   it("pins endpoints and midpoint", () => {

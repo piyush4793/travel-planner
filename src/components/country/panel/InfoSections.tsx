@@ -71,7 +71,7 @@ export function LearnAboutSection({ countryName, currentCountryNameRef }: {
 
   return (
     <div className="rounded-xl bg-surface-2/50 p-3.5">
-      <button onClick={handleToggle} aria-expanded={open} aria-controls={contentId} className="group flex w-full items-center gap-2 text-left focus-ring rounded">
+      <button onClick={handleToggle} aria-expanded={open} aria-controls={contentId} className="group flex min-h-[32px] min-w-[32px] w-full items-center gap-2 text-left focus-ring rounded">
         <span className={`text-xs text-ink-3 motion-safe:transition-transform motion-safe:duration-300 ease-out ${open ? "rotate-90 text-brand-600" : ""}`}>▸</span>
         <span className="flex-1 text-[11px] font-semibold text-ink-2">Learn about {countryName} 🌐</span>
       </button>

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
 import { SheetGrip, SheetCloseButton } from "./sheetChrome";
+import { useBackDismiss } from "@/hooks/useBackDismiss";
+import { useDeviceBack } from "@/hooks/useDeviceBack";
+import { useEscapeDismiss } from "@/hooks/useEscapeDismiss";
 
 type Pos = { left: number; width: number; top?: number; bottom?: number; maxH: number };
 
@@ -49,7 +52,15 @@ export default function PlanPopover({
   const bp = useBreakpoint();
   const isMobile = bp === "mobile";
 
-  const close = useCallback(() => setOpen(false), []);
+  const close = useCallback(() => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }, []);
+  // The bottom sheet (and the Android app's popover) closes on device Back
+  // before the wizard's persistent step-back guard underneath it.
+  const deviceBack = useDeviceBack();
+  useBackDismiss(open && deviceBack, close);
+  useEscapeDismiss(open, close);
 
   const computePos = useCallback(() => {
     const el = triggerRef.current;
@@ -87,17 +98,9 @@ export default function PlanPopover({
       if (popRef.current?.contains(t) || triggerRef.current?.contains(t)) return;
       setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
     document.addEventListener("pointerdown", onDown);
-    window.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("keydown", onKey);
     };
   }, [open]);
 

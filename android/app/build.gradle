@@ -1,0 +1,109 @@
+import groovy.json.JsonSlurper
+
+apply plugin: 'com.android.application'
+
+// ── Release identity (owner-controlled) ─────────────────────────────────────
+// The application ID becomes PERMANENT on the first Google Play upload. Keep it
+// identical to capacitor.config.ts `appId` (a unit test checks this).
+def roamwiseAppId = "io.github.piyush4793.roamwise"
+
+// versionName = package.json "version"; versionCode is derived from it so every
+// release bump increases it: major*10,000,000 + minor*100,000 + patch*100 + build.
+// Pass -ProamwiseBuild=N (0-99) to re-upload the same version (e.g. Android-only fix).
+def packageVersion = new JsonSlurper().parse(rootProject.file("../package.json")).version as String
+def semver = packageVersion =~ /^(\d+)\.(\d+)\.(\d+)$/
+if (!semver.matches()) {
+    throw new GradleException("package.json version '${packageVersion}' must be plain MAJOR.MINOR.PATCH for Android releases")
+}
+def (major, minor, patch) = [semver.group(1) as int, semver.group(2) as int, semver.group(3) as int]
+def buildNumber = (project.findProperty("roamwiseBuild") ?: "0") as int
+if (major > 209 || minor > 99 || patch > 999 || buildNumber < 0 || buildNumber > 99) {
+    throw new GradleException("Version ${packageVersion} (+build ${buildNumber}) does not fit the Android versionCode scheme")
+}
+def roamwiseVersionCode = major * 10_000_000 + minor * 100_000 + patch * 100 + buildNumber
+
+// ── Optional upload signing ─────────────────────────────────────────────────
+// Environment variables first, then android/keystore.properties (git-ignored).
+// With neither, bundleRelease produces an UNSIGNED bundle; a partial
+// configuration fails the build instead of silently producing the wrong output.
+def signingKeys = ["storeFile", "storePassword", "keyAlias", "keyPassword"]
+def signingEnv = [storeFile: "ROAMWISE_UPLOAD_STORE_FILE", storePassword: "ROAMWISE_UPLOAD_STORE_PASSWORD",
+                  keyAlias: "ROAMWISE_UPLOAD_KEY_ALIAS", keyPassword: "ROAMWISE_UPLOAD_KEY_PASSWORD"]
+def signingValues = [:]
+def keystoreProps = rootProject.file("keystore.properties")
+def fileProps = new Properties()
+if (keystoreProps.exists()) keystoreProps.withInputStream { fileProps.load(it) }
+signingKeys.each { key -> signingValues[key] = System.getenv(signingEnv[key]) ?: fileProps.getProperty(key) }
+def signingProvided = signingValues.values().findAll { it }.size()
+if (signingProvided > 0 && signingProvided < signingKeys.size()) {
+    throw new GradleException("Upload signing is partially configured; set all of ${signingKeys} (see README)")
+}
+def hasUploadKey = signingProvided == signingKeys.size()
+
+android {
+    namespace = "io.github.piyush4793.roamwise"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId roamwiseAppId
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode roamwiseVersionCode
+        versionName packageVersion
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        if (hasUploadKey) {
+            upload {
+                storeFile file(signingValues.storeFile)
+                storePassword signingValues.storePassword
+                keyAlias signingValues.keyAlias
+                keyPassword signingValues.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            // Installs beside a store build of the same version.
+            applicationIdSuffix ".debug"
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (hasUploadKey) signingConfig signingConfigs.upload
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
+import { useBackDismiss } from "@/hooks/useBackDismiss";
 import PlanCityJumpNav, { type JumpSection } from "@/components/views/plan/controls/PlanCityJumpNav";
 
 const CITIES = [
@@ -10,6 +11,32 @@ const CITIES = [
 const NORWAY: JumpSection = { country: "Norway", cities: CITIES };
 
 describe("PlanCityJumpNav — jump-to-city", () => {
+  it("lets phone Back dismiss Jump before stepping the wizard and restores focus", () => {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: false, media: query, onchange: null,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: () => false,
+    }));
+    const stepBack = vi.fn();
+    function Harness() {
+      useBackDismiss(true, stepBack, true);
+      return <PlanCityJumpNav sections={[NORWAY]} />;
+    }
+    const view = render(<Harness />);
+    try {
+      const trigger = screen.getByRole("button", { name: /Jump to city/ });
+      fireEvent.click(trigger);
+      act(() => window.dispatchEvent(new PopStateEvent("popstate")));
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      expect(trigger).toHaveFocus();
+      expect(stepBack).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      window.matchMedia = original;
+    }
+  });
+
   beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn();
   });

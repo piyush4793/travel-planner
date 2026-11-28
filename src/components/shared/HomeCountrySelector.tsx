@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import catalogData from "../../../data/worldCatalog.json";
 import type { CatalogEntry } from "../../core/types";
 import { isEnabled } from "../../core/featureFlags";
-import { useBreakpoint } from "../../hooks/useBreakpoint";
 import { useBackDismiss } from "../../hooks/useBackDismiss";
+import { useDeviceBack } from "../../hooks/useDeviceBack";
 
 const CATALOG = catalogData as CatalogEntry[];
 const MAX_VISIBLE = 10;
@@ -36,13 +36,20 @@ function SearchableSelector({ value, onChange, variant = "header" }: Props) {
   const [activeIndex, setActiveIndex] = useState(-1);
   const [alignRight, setAlignRight] = useState(true);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listId = "home-country-listbox";
-  const isMobile = useBreakpoint() === "mobile";
+  const deviceBack = useDeviceBack();
+  const close = useCallback((restoreFocus = false) => {
+    setOpen(false);
+    setSearch("");
+    setActiveIndex(-1);
+    if (restoreFocus) triggerRef.current?.focus();
+  }, []);
 
-  // On mobile, let the device Back button close the dropdown first.
-  useBackDismiss(open && isMobile, () => setOpen(false));
+  // On phones and in the Android app, let device Back close the dropdown first.
+  useBackDismiss(open && deviceBack, () => close(true));
 
   const allCountries = useMemo(
     () => CATALOG.map((c) => c.name).sort(),
@@ -62,14 +69,12 @@ function SearchableSelector({ value, onChange, variant = "header" }: Props) {
     if (!open) return;
     const handle = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) {
-        setOpen(false);
-        setSearch("");
-        setActiveIndex(-1);
+        close();
       }
     };
     document.addEventListener("mousedown", handle);
     return () => document.removeEventListener("mousedown", handle);
-  }, [open]);
+  }, [open, close]);
 
   useEffect(() => {
     if (open) {
@@ -99,9 +104,7 @@ function SearchableSelector({ value, onChange, variant = "header" }: Props) {
 
   const selectCountry = (name: string) => {
     onChange(name);
-    setOpen(false);
-    setSearch("");
-    setActiveIndex(-1);
+    close(true);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -119,7 +122,7 @@ function SearchableSelector({ value, onChange, variant = "header" }: Props) {
         break;
       case "ArrowUp":
         e.preventDefault();
-        setActiveIndex((i) => Math.max(i - 1, 0));
+        setActiveIndex((i) => visible.length ? Math.max(i - 1, 0) : -1);
         break;
       case "Enter":
         e.preventDefault();
@@ -129,9 +132,7 @@ function SearchableSelector({ value, onChange, variant = "header" }: Props) {
         break;
       case "Escape":
         e.preventDefault();
-        setOpen(false);
-        setSearch("");
-        setActiveIndex(-1);
+        close(true);
         break;
     }
   };
@@ -145,7 +146,7 @@ function SearchableSelector({ value, onChange, variant = "header" }: Props) {
 
   return (
     <div ref={ref} className="relative" onKeyDown={handleKeyDown}>
-      <TriggerButton value={value} open={open} variant={variant} onClick={() => setOpen((o) => !o)} />
+      <TriggerButton buttonRef={triggerRef} value={value} open={open} variant={variant} onClick={() => setOpen((o) => !o)} />
       {open && (
         <div className={`absolute ${alignRight ? "right-0" : "left-0"} top-full mt-1 bg-surface-1 rounded-xl shadow-xl border border-line z-50 min-w-52 max-w-[calc(100vw-1rem)] overflow-hidden`}>
           <div className="p-2 border-b border-line">
@@ -155,7 +156,8 @@ function SearchableSelector({ value, onChange, variant = "header" }: Props) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search countries…"
-              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-line bg-surface-2 focus:bg-surface-1 focus:border-brand-300 focus:outline-none transition-colors"
+              aria-label="Search home countries"
+              className="focus-ring min-h-[32px] w-full px-2.5 py-1.5 text-xs rounded-lg border border-line bg-surface-2 focus:bg-surface-1 focus:border-brand-300 transition-colors"
               role="combobox"
               aria-expanded={true}
               aria-controls={listId}
@@ -191,15 +193,17 @@ function SearchableSelector({ value, onChange, variant = "header" }: Props) {
   );
 }
 
-function TriggerButton({ value, open, variant = "header", onClick }: { value: string; open: boolean; variant?: Variant; onClick: () => void }) {
+function TriggerButton({ buttonRef, value, open, variant = "header", onClick }: { buttonRef: React.RefObject<HTMLButtonElement>; value: string; open: boolean; variant?: Variant; onClick: () => void }) {
   const cls = variant === "light"
     ? "flex items-center gap-1 px-2.5 py-1.5 bg-surface-track hover:bg-line rounded-lg text-xs font-semibold transition-colors border border-line text-ink-body focus-ring"
     : "flex items-center gap-1 px-2.5 py-1.5 bg-white/15 hover:bg-white/25 rounded-full text-xs font-semibold transition-colors border border-white/20 text-white focus-ring";
   const chevronCls = variant === "light" ? "text-ink-3" : "text-white/60";
   return (
     <button
+      ref={buttonRef}
+      type="button"
       onClick={onClick}
-      className={cls}
+      className={`min-h-[32px] min-w-[32px] ${cls}`}
       aria-expanded={open}
       aria-haspopup="listbox"
       aria-label={`Home country: ${value}`}

@@ -9,18 +9,22 @@ import {
   getBackupFrequency,
   getBackupSchedule,
   getLastBackupLabel,
+  hasAnyLocalData,
   getNextBackupLabel,
   importCountriesCSV,
   importFullBackup,
   isBackupOverdue,
   parseBackupFile,
   applyBackup,
+  MAX_BACKUP_FILE_BYTES,
+  MAX_CSV_FILE_BYTES,
   setBackupFrequency,
   setBackupSchedule,
 } from "@/utils/backup.ts";
 import { LS_KEYS } from "@/core/lsKeys.ts";
 import type { Country } from "@/core/types.ts";
 import { tripStructure } from "@/core/utils/tripRefinement";
+import { getStorageAdapter, setStorageAdapter } from "@/core/storage";
 
 function createFile(content: string, name = "test.json"): File {
   return new File([content], name, { type: "application/json" });
@@ -72,10 +76,97 @@ describe("backup import/export helpers — P0", () => {
     vi.useRealTimers();
   });
 
+  it.each([
+    ["preview", parseBackupFile],
+    ["restore", importFullBackup],
+    ["CSV import", importCountriesCSV],
+  ] as const)("reports a file read failure during %s without changing existing data", async (_, read) => {
+    localStorage.setItem(LS_KEYS.MY_LIST, JSON.stringify(["Peru"]));
+    vi.spyOn(FileReader.prototype, "readAsText").mockImplementation(function (this: FileReader) {
+      this.dispatchEvent(new ProgressEvent("error"));
+    });
+
+    await expect(read(createFile("unreadable"))).resolves.toEqual({ ok: false, msg: "Failed to read file" });
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.MY_LIST)!)).toEqual(["Peru"]);
+    expect(localStorage.getItem(LS_KEYS.LAST_BACKUP)).toBeNull();
+  });
+
+  it.each([
+    ["missing version", JSON.stringify({ data: {} }), /Unsupported backup version \(unknown\)/],
+    ["future version", JSON.stringify({ version: 999, data: {} }), /Unsupported backup version \(999\)/],
+    ["malformed JSON", "{truncated", /invalid JSON/],
+  ])("rejects %s on direct file restore without overwriting local data", async (_, content, message) => {
+    localStorage.setItem(LS_KEYS.MY_LIST, JSON.stringify(["Peru"]));
+    await expect(importFullBackup(createFile(content))).resolves.toEqual({ ok: false, msg: expect.stringMatching(message) });
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.MY_LIST)!)).toEqual(["Peru"]);
+    expect(localStorage.getItem(LS_KEYS.LAST_BACKUP)).toBeNull();
+  });
+
+  it("previews a legacy undated backup but rejects one without a version", async () => {
+    await expect(parseBackupFile(createFile('{"version":1,"data":{}}'))).resolves.toMatchObject({
+      ok: true, exportedAt: "Unknown", totalKeys: 0,
+    });
+    await expect(parseBackupFile(createFile('{"data":{}}'))).resolves.toEqual({
+      ok: false, msg: expect.stringContaining("Unsupported backup version (unknown)"),
+    });
+  });
+
+  it("exports corrupt raw values for recovery without silently converting or deleting them", async () => {
+    localStorage.setItem(LS_KEYS.CUSTOMS, "{truncated");
+    const picker = installSavePicker();
+    await exportFullBackup();
+    const exported = JSON.parse(await readBlobAsText(picker.blobs[0]));
+    expect(exported.data[LS_KEYS.CUSTOMS]).toBe("{truncated");
+    const result = await importFullBackup(createFile(JSON.stringify(exported)));
+    expect(result.msg).toContain("1 skipped");
+    expect(localStorage.getItem(LS_KEYS.CUSTOMS)).toBe("{truncated");
+  });
+
+  it("handles null data arrays and a corrupt backup timestamp without hiding the overdue state", () => {
+    for (const key of [LS_KEYS.MY_LIST, LS_KEYS.CUSTOMS, LS_KEYS.SAVED_TRIPS]) {
+      localStorage.setItem(key, "null");
+    }
+    expect(hasAnyLocalData()).toBe(false);
+    expect(isBackupOverdue()).toBe(false);
+    expect(autoBackupIfOverdue()).toBe(false);
+    localStorage.setItem(LS_KEYS.LAST_BACKUP, JSON.stringify("invalid-date"));
+    expect(getLastBackupLabel()).toBe("Never");
+    expect(isBackupOverdue()).toBe(true);
+  });
+
+  it.each([
+    ["weekly", {}, "2026-06-17T08:00:00", false],
+    ["weekly", {}, "2026-06-09T12:00:00", true],
+    ["weekly", {}, "2026-06-15T12:00:00", false],
+    ["weekly", {}, "2026-06-13T12:00:00", true],
+    ["monthly", { monthDay: 20 }, "2026-05-19T12:00:00", true],
+    ["monthly", { monthDay: 20 }, "2026-05-21T12:00:00", false],
+    ["monthly", {}, "2026-05-31T12:00:00", true],
+  ] as const)("checks %s schedule %j against last backup %s", (frequency, schedule, last, overdue) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-17T12:00:00"));
+    setBackupFrequency(frequency);
+    setBackupSchedule(schedule);
+    localStorage.setItem(LS_KEYS.LAST_BACKUP, JSON.stringify(last));
+    expect(isBackupOverdue()).toBe(overdue);
+  });
+
+  it("uses default schedule fields for the next backup, including a full week when today is due", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 5, 14, 12));
+    setBackupSchedule({});
+    setBackupFrequency("weekly");
+    expect(getNextBackupLabel()).toBe(`Sun, ${new Date(2026, 5, 21).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`);
+    setBackupFrequency("monthly");
+    expect(getNextBackupLabel()).toBe(new Date(2026, 6, 1).toLocaleDateString(undefined, { month: "short", day: "numeric" }));
+  });
+
   it("backs up and restores validated custom versions and their active selection, but not a pending handoff", async () => {
     const stops = [{ name: "Norway", plan: { duration: "1 day", days: [{ label: "Day 1 — Oslo", activities: ["Tram to the park"] }], costPerPerson: "₹20K", note: "" } }];
     const store = { schemaVersion: 1, routes: [{ routeKey: "route", activeId: "v1", versions: [{ id: "v1", name: "Car-free", createdAt: "2026-11-22T00:00:00.000Z", updatedAt: "2026-11-22T00:00:00.000Z", structure: tripStructure(stops), stops }] }] };
     localStorage.setItem(LS_KEYS.TRIP_VERSIONS, JSON.stringify(store));
+    expect(hasAnyLocalData()).toBe(true);
+    expect(isBackupOverdue()).toBe(true);
     localStorage.setItem(LS_KEYS.REFINEMENT_DRAFT, JSON.stringify({ question: "Temporary draft" }));
     const picker = installSavePicker();
     await exportFullBackup();
@@ -528,5 +619,146 @@ describe("backup import/export helpers — P0", () => {
       ok: false,
       msg: "CSV has no data rows",
     });
+  });
+
+  it("does not record a backup when the Save-As picker is cancelled", async () => {
+    Object.defineProperty(window, "showSaveFilePicker", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(async () => { throw new DOMException("The user aborted a request.", "AbortError"); }),
+    });
+    localStorage.setItem(LS_KEYS.MY_LIST, JSON.stringify(["Japan"]));
+
+    await expect(exportFullBackup()).resolves.toBe("cancelled");
+    expect(localStorage.getItem(LS_KEYS.LAST_BACKUP)).toBeNull();
+    await expect(exportCountriesCSV([{ name: "Japan" } as Country])).resolves.toBe("cancelled");
+  });
+
+  it("rejects oversized backup and CSV picks before reading them", async () => {
+    const read = vi.spyOn(FileReader.prototype, "readAsText");
+    const huge = (cap: number, name: string) => {
+      const file = createFile("{}", name);
+      Object.defineProperty(file, "size", { value: cap + 1 });
+      return file;
+    };
+
+    await expect(parseBackupFile(huge(MAX_BACKUP_FILE_BYTES, "video.mp4"))).resolves.toMatchObject({ ok: false, msg: expect.stringContaining("too large") });
+    await expect(importFullBackup(huge(MAX_BACKUP_FILE_BYTES, "video.mp4"))).resolves.toMatchObject({ ok: false });
+    await expect(importCountriesCSV(huge(MAX_CSV_FILE_BYTES, "big.csv"))).resolves.toMatchObject({ ok: false });
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("backup restore atomicity", () => {
+  const original = getStorageAdapter();
+  afterEach(() => setStorageAdapter(original));
+
+  function droppingAdapter(dropKey: string) {
+    const backing = new Map<string, string>([
+      [LS_KEYS.MY_LIST, JSON.stringify(["Peru"])],
+      [LS_KEYS.SAVED_TRIPS, JSON.stringify([{ id: "old", name: "Peru", stops: [] }])],
+    ]);
+    setStorageAdapter({
+      getItem: (k) => backing.get(k) ?? null,
+      // Mirrors the web adapter: a quota failure is swallowed, the value is not stored.
+      setItem: (k, v) => { if (k !== dropKey) backing.set(k, v); },
+      removeItem: (k) => { backing.delete(k); },
+    });
+    return backing;
+  }
+
+  const backup = {
+    version: 1,
+    exportedAt: "2026-11-01T00:00:00.000Z",
+    data: {
+      [LS_KEYS.MY_LIST]: ["Japan"],
+      [LS_KEYS.HOME_COUNTRY]: "Germany",
+      [LS_KEYS.SAVED_TRIPS]: [{ id: "new", name: "Japan", stops: [] }],
+    },
+  };
+
+  it("rolls back every restored key and reports failure when a write is dropped", () => {
+    const backing = droppingAdapter(LS_KEYS.SAVED_TRIPS);
+
+    const result = applyBackup(backup);
+
+    expect(result.ok).toBe(false);
+    expect(result.msg).toContain("existing data was kept");
+    expect(JSON.parse(backing.get(LS_KEYS.MY_LIST)!)).toEqual(["Peru"]);
+    expect(backing.has(LS_KEYS.HOME_COUNTRY)).toBe(false);
+    expect(backing.has(LS_KEYS.LAST_BACKUP)).toBe(false);
+  });
+
+  it("does not claim a file import succeeded when storage drops a write", async () => {
+    droppingAdapter(LS_KEYS.HOME_COUNTRY);
+
+    const result = await importFullBackup(createFile(JSON.stringify(backup)));
+
+    expect(result).toEqual({ ok: false, msg: expect.stringContaining("Could not restore") });
+  });
+
+  it("rolls back earlier writes when an adapter throws midway through restore", () => {
+    const backing = droppingAdapter(LS_KEYS.SAVED_TRIPS);
+    setStorageAdapter({
+      getItem: (key) => backing.get(key) ?? null,
+      setItem: (key, value) => {
+        if (key === LS_KEYS.SAVED_TRIPS) throw new DOMException("Quota", "QuotaExceededError");
+        backing.set(key, value);
+      },
+      removeItem: (key) => { backing.delete(key); },
+    });
+    expect(applyBackup(backup)).toMatchObject({ ok: false, msg: expect.stringContaining("existing data was kept") });
+    expect(JSON.parse(backing.get(LS_KEYS.MY_LIST)!)).toEqual(["Peru"]);
+    expect(backing.has(LS_KEYS.HOME_COUNTRY)).toBe(false);
+  });
+
+  it("reports incomplete rollback rather than claiming the original data is intact", () => {
+    const backing = droppingAdapter(LS_KEYS.SAVED_TRIPS);
+    setStorageAdapter({
+      getItem: (key) => backing.get(key) ?? null,
+      setItem: (key, value) => {
+        if (key === LS_KEYS.SAVED_TRIPS || value === JSON.stringify(["Peru"])) return;
+        backing.set(key, value);
+      },
+      removeItem: (key) => { backing.delete(key); },
+    });
+    expect(applyBackup(backup)).toMatchObject({ ok: false, msg: expect.stringContaining("some previous data could not be put back") });
+    expect(backing.has(LS_KEYS.LAST_BACKUP)).toBe(false);
+  });
+
+  it("continues recovery when rollback operations throw and reports the failure", () => {
+    const backing = droppingAdapter(LS_KEYS.SAVED_TRIPS);
+    setStorageAdapter({
+      getItem: (key) => backing.get(key) ?? null,
+      setItem: (key, value) => {
+        if (key === LS_KEYS.SAVED_TRIPS || value === JSON.stringify(["Peru"])) throw new Error("storage unavailable");
+        backing.set(key, value);
+      },
+      removeItem: () => { throw new Error("remove unavailable"); },
+    });
+    expect(applyBackup(backup)).toMatchObject({ ok: false, msg: expect.stringContaining("some previous data could not be put back") });
+  });
+
+  it("does not claim rollback is intact when storage becomes unreadable after a write", () => {
+    const originalList = JSON.stringify(["Peru"]);
+    const backing = new Map<string, string>([[LS_KEYS.MY_LIST, originalList]]);
+    let unreadable = false;
+    setStorageAdapter({
+      getItem: (key) => {
+        if (unreadable) throw new Error("storage access revoked");
+        return backing.get(key) ?? null;
+      },
+      setItem: (key, value) => {
+        backing.set(key, value);
+        unreadable = true;
+      },
+      removeItem: (key) => { backing.delete(key); },
+    });
+
+    expect(applyBackup(backup)).toEqual({
+      ok: false, msg: expect.stringContaining("some previous data could not be put back"),
+    });
+    expect(backing.get(LS_KEYS.MY_LIST)).toBe(originalList);
+    expect(backing.has(LS_KEYS.LAST_BACKUP)).toBe(false);
   });
 });

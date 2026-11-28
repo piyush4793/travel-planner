@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useId, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useBackDismiss } from "@/hooks/useBackDismiss";
+import { useEscapeDismiss } from "@/hooks/useEscapeDismiss";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
 import { SheetGrip, SheetCloseButton } from "./sheetChrome";
 import ModalShell from "@/components/shared/ModalShell";
@@ -50,6 +51,7 @@ export default function PlanMenu({ trigger, ariaLabel, width = 260, triggerClass
   }, [btnRef]);
 
   useBackDismiss(open && !isMobile, close);
+  useEscapeDismiss(open && !isMobile, close);
 
   const place = useCallback(() => {
     const r = btnRef.current?.getBoundingClientRect();
@@ -98,10 +100,6 @@ export default function PlanMenu({ trigger, ariaLabel, width = 260, triggerClass
     });
     if (isMobile) return () => cancelAnimationFrame(raf);
     place();
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") { setOpen(false); btnRef.current?.focus(); }
-    }
-    document.addEventListener("keydown", onKey);
     // Outside-click dismiss + reflow only apply to the anchored desktop dropdown;
     // the mobile sheet is dismissed by its scrim and Back button instead.
     function onDown(e: MouseEvent) {
@@ -113,7 +111,6 @@ export default function PlanMenu({ trigger, ariaLabel, width = 260, triggerClass
     window.addEventListener("scroll", onReflow, true);
     return () => {
       cancelAnimationFrame(raf);
-      document.removeEventListener("keydown", onKey);
       document.removeEventListener("mousedown", onDown);
       window.removeEventListener("resize", onReflow);
       window.removeEventListener("scroll", onReflow, true);

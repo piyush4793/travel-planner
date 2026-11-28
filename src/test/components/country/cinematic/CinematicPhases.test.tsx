@@ -45,11 +45,11 @@ describe("CinematicIntro", () => {
     expect(screen.getByText("Loading photos…")).toBeInTheDocument();
   });
 
-  it("warns when the map is unavailable", () => {
+  it("tells the traveller the on-demand map is still loading", () => {
     render(
       <CinematicIntro showOrigin={false} homeCity="" homeLabel="" title="Japan" plan={plan} statusMsg="…" mapAvailable={false} />,
     );
-    expect(screen.getByText(/Switch to Map view/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading the map…");
   });
 });
 

@@ -327,6 +327,23 @@ function mapsUrl(query: string, city: string): string {
 
 // ─── Practical Notes ──────────────────────────────────────────────────────────
 
+/**
+ * Per-activity map/search shortcuts. Revealed on hover or keyboard focus where
+ * hover exists; always shown (with a 32px touch target) on touch-only devices,
+ * where a hover-only control would be invisible yet still tappable.
+ */
+function ActivityLinks({ name, city, t }: { name: string; city: string; t: ItinTheme }) {
+  const link = `inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded px-1 text-[10px] [@media(pointer:coarse)]:text-xs ${t.actLink} ${t.focusRing}`;
+  return (
+    <span className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+      <a href={mapsUrl(name, city)} target="_blank" rel="noopener noreferrer" className={link}
+        title="View on Google Maps" aria-label={`View ${name} on Google Maps`}>📍</a>
+      <a href={searchUrl(name, city)} target="_blank" rel="noopener noreferrer" className={link}
+        title="Search for booking/info" aria-label={`Search ${name} for booking or info`}>🔍</a>
+    </span>
+  );
+}
+
 function PracticalNotes({ note, t }: { note: string; t: ItinTheme }) {
   const items = parseNoteItems(note);
   const isSingle = items.length === 1 && !items[0].label;
@@ -378,7 +395,7 @@ function DayCard({ day, city, rule, t, onRefine }: { day: DayEntry; city: string
         <button
           onClick={() => setExpanded((e) => !e)}
           aria-expanded={expanded}
-          className={`flex items-center gap-2 flex-1 min-w-0 text-left hover:opacity-70 transition-opacity rounded ${t.focusRing}`}
+          className={`flex min-h-[32px] items-center gap-2 flex-1 min-w-0 text-left hover:opacity-70 transition-opacity rounded ${t.focusRing}`}
         >
           <span className={`text-[9px] motion-safe:transition-transform motion-safe:duration-200 ${t.chevron} ${expanded ? "rotate-90" : ""}`}>▸</span>
           <p className={`text-[10px] font-bold uppercase tracking-wide truncate ${t.dayLabel}`}>
@@ -403,7 +420,7 @@ function DayCard({ day, city, rule, t, onRefine }: { day: DayEntry; city: string
                   href={routeInfo.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`text-[9px] font-semibold px-2 py-0.5 rounded-full transition-colors ${t.routeLink} ${t.focusRing}`}
+                  className={`inline-flex min-h-[32px] min-w-[32px] items-center justify-center text-[10px] font-semibold px-2 py-0.5 rounded-full transition-colors ${t.routeLink} ${t.focusRing}`}
                   title="Open day route in Google Maps"
                 >
                   🗺️<span className="hidden sm:inline"> Route</span>
@@ -449,12 +466,7 @@ function DayCard({ day, city, rule, t, onRefine }: { day: DayEntry; city: string
                         <span className={`text-xs font-medium ml-1.5 ${t.actDetail}`}>{parsed.detail}</span>
                       )}
                     </span>
-                    <span className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 shrink-0">
-                      <a href={mapsUrl(parsed.name, city)} target="_blank" rel="noopener noreferrer"
-                        className={`text-[9px] px-1 ${t.actLink}`} title="View on Google Maps">📍</a>
-                      <a href={searchUrl(parsed.name, city)} target="_blank" rel="noopener noreferrer"
-                        className={`text-[9px] px-1 ${t.actLink}`} title="Search for booking/info">🔍</a>
-                    </span>
+                    <ActivityLinks name={parsed.name} city={city} t={t} />
                   </li>
                 );
               })}
@@ -466,7 +478,7 @@ function DayCard({ day, city, rule, t, onRefine }: { day: DayEntry; city: string
                 <span className={`text-[10px] font-bold uppercase mr-1 ${t.eatLabel}`}>🍽 Eat:</span>
                 {ruleDay.meals.map((m) => (
                   <a key={m} href={mapsUrl(m, city)} target="_blank" rel="noopener noreferrer"
-                    className={`text-[10px] border px-2 py-0.5 rounded-full transition-colors ${t.eatPill}`}>
+                    className={`inline-flex min-h-[32px] min-w-[32px] items-center text-[10px] border px-2 py-0.5 rounded-full transition-colors ${t.eatPill} ${t.focusRing}`}>
                     {m}
                   </a>
                 ))}
@@ -482,7 +494,7 @@ function DayCard({ day, city, rule, t, onRefine }: { day: DayEntry; city: string
                     const hotelName = h.split(" — ")[0];
                     return (
                       <a key={h} href={searchUrl(`${hotelName} hotel booking`, city)} target="_blank" rel="noopener noreferrer"
-                        className={`text-[10px] border px-2 py-0.5 rounded-full transition-colors ${t.hotelPill}`}>
+                        className={`inline-flex min-h-[32px] min-w-[32px] items-center text-[10px] border px-2 py-0.5 rounded-full transition-colors ${t.hotelPill} ${t.focusRing}`}>
                         🏨 {h}
                       </a>
                     );
@@ -508,12 +520,15 @@ function CopyLinkButton({ url, t }: { url: string; t: ItinTheme }) {
           setCopied(true);
           clearTimeout(copyTimerRef.current);
           copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+        }).catch(() => {
+          // Clipboard denied/unavailable: the route link itself stays usable.
         });
       }}
-      className={`text-[10px] font-semibold px-2 py-1 min-h-[24px] rounded-full transition-colors ${t.focusRing} ${
+      className={`text-[10px] font-semibold px-2 py-1 min-h-[32px] min-w-[32px] rounded-full transition-colors ${t.focusRing} ${
         copied ? t.copyDone : t.copyIdle
       }`}
       title={copied ? "Copied!" : "Copy route link"}
+      aria-label={copied ? "Route link copied" : "Copy route link"}
     >
       {copied ? "✓" : "📋"}
     </button>
@@ -622,7 +637,7 @@ function ActivityRow({
               type="button"
               onClick={() => setTipOpen((o) => !o)}
               aria-expanded={tipOpen}
-              className={`mt-1 text-[11px] font-medium min-h-[24px] rounded ${t.actLink} ${t.focusRing}`}
+              className={`mt-1 text-[11px] font-medium min-h-[32px] min-w-[32px] rounded ${t.actLink} ${t.focusRing}`}
             >
               💡 {tipOpen ? "Hide tip" : "Tap for tip"}
             </button>
@@ -630,12 +645,7 @@ function ActivityRow({
           </>
         )}
       </div>
-      <span className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1 shrink-0">
-        <a href={mapsUrl(name, city)} target="_blank" rel="noopener noreferrer"
-          className={`text-[9px] px-1 ${t.actLink} ${t.focusRing}`} title="View on Google Maps">📍</a>
-        <a href={searchUrl(name, city)} target="_blank" rel="noopener noreferrer"
-          className={`text-[9px] px-1 ${t.actLink} ${t.focusRing}`} title="Search for booking/info">🔍</a>
-      </span>
+      <ActivityLinks name={name} city={city} t={t} />
     </li>
   );
 }
@@ -666,7 +676,7 @@ function WhereToStay({ stays, city, t }: { stays: HotelStay[]; city: string; t: 
               role="tab"
               aria-selected={active === tier}
               onClick={() => setActive(tier)}
-              className={`text-[11px] font-semibold px-3 py-1 min-h-[28px] rounded-full transition-colors ${t.focusRing} ${
+              className={`text-[11px] font-semibold px-3 py-1 min-h-[32px] min-w-[32px] rounded-full transition-colors ${t.focusRing} ${
                 active === tier ? "bg-brand-700 text-white" : "text-ink-2 hover:text-ink-1"
               }`}
             >
@@ -682,7 +692,7 @@ function WhereToStay({ stays, city, t }: { stays: HotelStay[]; city: string; t: 
               href={searchUrl(`${s.name} hotel booking`, city)}
               target="_blank"
               rel="noopener noreferrer"
-              className={`text-xs font-medium ${t.actText} hover:text-brand-700 hover:underline rounded ${t.focusRing}`}
+              className={`inline-flex min-h-[32px] min-w-[32px] items-center text-xs font-medium ${t.actText} hover:text-brand-700 hover:underline rounded ${t.focusRing}`}
             >
               {s.name}
             </a>

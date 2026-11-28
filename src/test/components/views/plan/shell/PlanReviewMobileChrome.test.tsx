@@ -143,7 +143,7 @@ describe("mobile Actions sheet", () => {
     expect(screen.queryByRole("button", { name: /Tools/ })).not.toBeInTheDocument();
   });
 
-  it("opens the More bottom-sheet with its actions node and closes on ✕", () => {
+  it("opens available tools without advertising absent capabilities and closes on ✕", () => {
     render(
       <PlanWorkspaceShell
         center={<p>route</p>}
@@ -152,16 +152,17 @@ describe("mobile Actions sheet", () => {
         nav={{ onBack: vi.fn(), onPlanAnother: vi.fn() }}
       />,
     );
-    const trigger = screen.getByRole("button", { name: "Tools — PDF export, Ask AI, cinematic" });
+    const trigger = screen.getByRole("button", { name: "Tools" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
 
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("heading", { name: "Tools" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Export this itinerary as a PDF" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /cinematic|Ask AI/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
-    expect(screen.getByRole("button", { name: "Tools — PDF export, Ask AI, cinematic" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Tools" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("closes the Tools sheet after a tool action is tapped (so it can't stay open over a launched overlay)", () => {
@@ -174,7 +175,7 @@ describe("mobile Actions sheet", () => {
         nav={{ onBack: vi.fn(), onPlanAnother: vi.fn() }}
       />,
     );
-    const trigger = screen.getByRole("button", { name: "Tools — PDF export, Ask AI, cinematic" });
+    const trigger = screen.getByRole("button", { name: "Tools" });
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
 

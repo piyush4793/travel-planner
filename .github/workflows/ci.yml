@@ -9,6 +9,7 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -21,10 +22,34 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Tests
-        run: npm test
+        run: npx vitest run --coverage --maxWorkers=1
 
       - name: Dead code check
         run: npx knip --reporter compact
 
       - name: Build
         run: npm run build
+
+      - name: Android web assets build
+        run: npx vite build --mode android
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - run: npm ci
+      - run: npm run android:sync
+      - name: Verify native builds (unsigned release; no store upload)
+        working-directory: android
+        run: ./gradlew --no-daemon --max-workers=1 assembleDebug bundleRelease lintRelease

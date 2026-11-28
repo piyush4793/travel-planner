@@ -1,5 +1,7 @@
 node_modules
 dist
+# Capacitor web assets (npm run build:android)
+dist-native
 .DS_Store
 *.local
 .claude/

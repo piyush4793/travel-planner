@@ -1,7 +1,8 @@
 import { useState, useCallback, useRef, useEffect, Suspense } from "react";
-import type maplibregl from "maplibre-gl";
-import DevFlagPanel from "./components/shared/DevFlagPanel";
+import type * as maplibregl from "maplibre-gl";
 import { lazyWithRetry as lazy } from "./utils/lazyWithRetry";
+import ErrorBoundary from "./components/shared/ErrorBoundary";
+import type { MapStatus } from "./components/views/MapView";
 
 // Lazy-load view and panel components — only fetched when first navigated/opened
 const MapView = lazy(() => import("./components/views/MapView"));
@@ -26,6 +27,12 @@ import { isBackupOverdue, autoBackupToTargetIfOverdue, hasAnyLocalData, canAutoI
 // Lazy-load heavy modals/overlays — only fetched when first opened
 const SettingsModal = lazy(() => import("./components/settings/SettingsModal"));
 const FreTour = lazy(() => import("./components/shared/FreTour"));
+// Developer feature-flag overrides exist only in `npm run dev`; production
+// builds compile this to null, so the panel is not shipped at all.
+const DevFlagPanel = import.meta.env.DEV ? lazy(() => import("./components/shared/DevFlagPanel")) : null;
+
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const VIEW_META: Record<AppView, { icon: string; label: string }> = {
   plan: { icon: "🧭", label: "Plan" },
@@ -45,6 +52,26 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cinematicActive, setCinematicActive] = useState(false);
   const mainMapRef = useRef<maplibregl.Map | null>(null);
+  // The map (MapLibre chunk, WebGL context, CARTO style/tiles) is created on the
+  // first animated cinematic and then kept; reduced-motion summaries never need it.
+  const [mapWanted, setMapWanted] = useState(false);
+  const [mapStatus, setMapStatus] = useState<MapStatus>("idle");
+  useEffect(() => {
+    if (cinematicActive && !prefersReducedMotion()) setMapWanted(true);
+    // A map that failed (offline, no WebGL2) is retried on the next cinematic.
+    if (!cinematicActive && mapStatus === "failed") {
+      setMapWanted(false);
+      setMapStatus("idle");
+    }
+  }, [cinematicActive, mapStatus]);
+  const handleMapReady = useCallback((m: maplibregl.Map | null) => {
+    mainMapRef.current = m;
+    setMapStatus((s) => s === "failed" ? s : m ? "ready" : "idle");
+  }, []);
+  const handleMapError = useCallback(() => {
+    mainMapRef.current = null;
+    setMapStatus("failed");
+  }, []);
   const [backupBannerDismissed, setBackupBannerDismissed] = useState(false);
   const [restoreAvailable, setRestoreAvailable] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
@@ -54,39 +81,44 @@ export default function App() {
 
   // On mount: back up overdue data to the platform target, or — on a fresh
   // device with no local data — offer to restore from an existing backup.
-  const autoBackupRan = useRef(false);
+  const startupBackup = useRef<Promise<"backed-up" | "restore-available" | null> | null>(null);
   useEffect(() => {
-    if (autoBackupRan.current) return;
-    autoBackupRan.current = true;
     let cancelled = false;
-    (async () => {
+    startupBackup.current ??= (async () => {
       if (hasAnyLocalData()) {
-        if (await autoBackupToTargetIfOverdue()) {
-          if (!cancelled) {
-            setBackupBannerDismissed(true);
-            setLastBackupAt(loadLS<string>(LS_KEYS.LAST_BACKUP, ""));
-          }
-        }
-        return;
+        return await autoBackupToTargetIfOverdue() ? "backed-up" : null;
       }
-      if (await canAutoImport()) {
-        if (!cancelled) setRestoreAvailable(true);
-      }
+      return await canAutoImport() ? "restore-available" : null;
     })();
+    startupBackup.current.then((outcome) => {
+      if (cancelled) return;
+      if (outcome === "backed-up") {
+        setBackupBannerDismissed(true);
+        setLastBackupAt(loadLS<string>(LS_KEYS.LAST_BACKUP, ""));
+      } else if (outcome === "restore-available") {
+        setRestoreAvailable(true);
+      }
+    }).catch(() => { /* backup targets are best-effort at startup */ });
     return () => { cancelled = true; };
   }, []);
 
   const handleRestoreFromTarget = async () => {
     setRestoreBusy(true);
-    const result = await restoreFromTarget();
-    setRestoreBusy(false);
-    if (result.ok) window.location.reload();
-    else setRestoreAvailable(false);
+    try {
+      const result = await restoreFromTarget();
+      if (result.ok) window.location.reload();
+      else setRestoreAvailable(false);
+    } catch {
+      setRestoreAvailable(false);
+    } finally {
+      setRestoreBusy(false);
+    }
   };
 
-  // Re-render when dev flag panel toggles a feature
+  // Re-render when the dev flag panel toggles a feature (dev builds only)
   const [, forceUpdate] = useState(0);
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     const handler = () => forceUpdate((n) => n + 1);
     window.addEventListener("featureflag-change", handler);
     return () => window.removeEventListener("featureflag-change", handler);
@@ -162,7 +194,11 @@ export default function App() {
   // since the last backup drives the backup nudge.
   const dataFingerprint = store.myListCountries.length + savedTrips.savedTrips.length;
   const handleLifecycleBackup = useCallback(async () => {
-    await backupToTarget();
+    const result = await backupToTarget();
+    if (!result.ok) {
+      window.alert("Backup failed. Open Settings > Backup > Export to save a portable backup.");
+      return;
+    }
     setLastBackupAt(loadLS<string>(LS_KEYS.LAST_BACKUP, ""));
   }, []);
   const lifecycle = useLifecyclePrompts({
@@ -176,7 +212,7 @@ export default function App() {
     <div className="flex flex-col h-viewport overflow-hidden bg-surface-3">
       {/* Header — luxury ivory/emerald top bar */}
       <header className="flex items-center gap-2 md:gap-3 px-3 md:px-5 pt-safe pb-2 md:pb-2.5 md:pt-2.5 bg-surface-track backdrop-blur-md border-b border-line-strong shadow-[0_2px_10px_rgba(20,40,30,0.05)] text-ink-1 shrink-0">
-        <button onClick={() => setView("plan")} className="flex items-center gap-2 shrink-0 rounded-lg hover:opacity-80 transition-opacity focus-ring" aria-label="Home">
+        <button onClick={() => setView("plan")} className="flex min-h-[32px] min-w-[32px] items-center justify-center gap-2 shrink-0 rounded-lg hover:opacity-80 transition-opacity focus-ring" aria-label="Home">
           {/* Brand icon — all screens */}
           <img src="icon-192.svg" alt="Roamwise" className="w-7 h-7 md:w-8 md:h-8 shrink-0 rounded-lg" />
           <span className="hidden md:inline text-lg font-black tracking-tight text-brand-900">Roamwise</span>
@@ -188,7 +224,7 @@ export default function App() {
             <button key={v} onClick={() => setView(v)}
               data-tour={`nav-${v}`}
               aria-current={view === v ? "page" : undefined}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors focus-ring ${
+              className={`flex min-h-[32px] min-w-[32px] items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors focus-ring ${
                 view === v ? "bg-brand-700 text-white shadow-sm" : "text-ink-2 hover:text-brand-800"
               }`}>
               <span aria-hidden="true">{VIEW_META[v].icon}</span> {VIEW_META[v].label}
@@ -216,7 +252,7 @@ export default function App() {
             aria-label="Settings">
             ⚙️
           </button>
-          <DevFlagPanel />
+          {DevFlagPanel && <Suspense fallback={null}><DevFlagPanel /></Suspense>}
         </div>
 
         {/* Mobile actions — compact Install/Share + Settings (no hamburger menu) */}
@@ -236,7 +272,7 @@ export default function App() {
             aria-label="Settings">
             ⚙️
           </button>
-          <DevFlagPanel size="md" />
+          {DevFlagPanel && <Suspense fallback={null}><DevFlagPanel size="md" /></Suspense>}
         </div>
       </header>
 
@@ -260,19 +296,25 @@ export default function App() {
       )}
 
       {/* Backup reminder banner */}
+      {savedTrips.saveError && (
+        <div role="alert" className="bg-red-500/90 text-white px-4 py-2 flex flex-wrap items-center gap-3 text-xs shrink-0">
+          <span>Your latest trip change could not be saved. Keep the app open, free some device storage, then retry.</span>
+          <button onClick={savedTrips.retrySave} className="focus-ring min-h-[32px] min-w-[32px] px-3 py-1 bg-white/20 hover:bg-white/30 rounded-lg font-semibold transition-colors">Retry save</button>
+        </div>
+      )}
       {!backupBannerDismissed && isBackupOverdue() && (
-        <div className="bg-accent-500/90 text-white px-4 py-2 flex items-center gap-3 text-xs shrink-0">
+        <div role="status" className="bg-accent-500/90 text-white px-4 py-2 flex items-center gap-3 text-xs shrink-0">
           <span>💾 You haven't backed up recently. Keep your travel data safe!</span>
-          <button onClick={() => setSettingsOpen(true)} className="px-3 py-1 bg-white/20 hover:bg-white/30 rounded-lg font-semibold transition-colors">Backup Now</button>
-          <button onClick={() => setBackupBannerDismissed(true)} className="ml-auto text-white/70 hover:text-white" aria-label="Dismiss">✕</button>
+          <button onClick={() => setSettingsOpen(true)} className="focus-ring min-h-[32px] px-3 py-1 bg-white/20 hover:bg-white/30 rounded-lg font-semibold transition-colors">Backup Now</button>
+          <button onClick={() => setBackupBannerDismissed(true)} className="focus-ring min-h-[32px] min-w-[32px] ml-auto text-white/70 hover:text-white" aria-label="Dismiss backup reminder">✕</button>
         </div>
       )}
 
       {storageConflict && (
-        <div className="bg-red-500/90 text-white px-4 py-2 flex items-center gap-3 text-xs shrink-0">
+        <div role="alert" className="bg-red-500/90 text-white px-4 py-2 flex items-center gap-3 text-xs shrink-0">
           <span>⚠️ Data was changed in another tab. Reload to stay in sync.</span>
-          <button onClick={() => window.location.reload()} className="px-3 py-1 bg-white/20 hover:bg-white/30 rounded-lg font-semibold transition-colors">Reload</button>
-          <button onClick={() => setStorageConflict(false)} className="ml-auto text-white/70 hover:text-white" aria-label="Dismiss">✕</button>
+          <button onClick={() => window.location.reload()} className="focus-ring min-h-[32px] px-3 py-1 bg-white/20 hover:bg-white/30 rounded-lg font-semibold transition-colors">Reload</button>
+          <button onClick={() => setStorageConflict(false)} className="focus-ring min-h-[32px] min-w-[32px] ml-auto text-white/70 hover:text-white" aria-label="Dismiss sync warning">✕</button>
         </div>
       )}
 
@@ -304,12 +346,13 @@ export default function App() {
         <div className={`absolute inset-0 transition-opacity duration-300 ${
           cinematicActive ? "z-10 opacity-100" : "-z-10 opacity-0 pointer-events-none"
         }`}>
-          <Suspense fallback={<div className="flex items-center justify-center h-full"><span className="text-sm text-ink-3">Loading map…</span></div>}>
-          <MapView
-            countries={filtered}
-            onMapReady={(m) => { mainMapRef.current = m; }}
-          />
-          </Suspense>
+          {mapWanted && (
+            <ErrorBoundary fallback={null} onError={handleMapError}>
+              <Suspense fallback={<div className="flex items-center justify-center h-full"><span className="text-sm text-ink-3">Loading map…</span></div>}>
+                <MapView countries={filtered} onMapReady={handleMapReady} onMapError={handleMapError} />
+              </Suspense>
+            </ErrorBoundary>
+          )}
         </div>
 
         <Suspense fallback={<div className="flex items-center justify-center h-full"><span className="text-sm text-ink-3">Loading…</span></div>}>
@@ -329,6 +372,7 @@ export default function App() {
             startNewNonce={newPlanNonce}
             matchSavedTrip={matchSavedTrip}
             mainMapRef={mainMapRef}
+            mapStatus={mapStatus}
             onCinematicChange={setCinematicActive}
           />
         ) : (

@@ -8,6 +8,7 @@ import {
   backupToTarget, restoreFromTarget,
 } from "../../utils/backup";
 import { SectionCard } from "./SettingsUI";
+import { isNativeApp } from "../../core/platform/runtime";
 
 const KIND_LABEL: Record<BackupTargetKind, string> = {
   filesystem: "A folder you choose",
@@ -63,7 +64,9 @@ export default function StorageLocationCard({ onStatus }: { onStatus: (s: Status
     const result = await backupToTarget();
     setBusy(false);
     refreshLocation(kind);
-    report({ ok: result.ok, msg: result.ok ? `Backed up to ${result.location}.` : "Backup failed. Try a different location." });
+    report({ ok: result.ok, msg: result.ok ? `Backed up to ${result.location}.`
+      : isNativeApp() ? "Private backup failed. Use Export below to save a portable backup."
+      : "Backup failed. Try a different location." });
   };
 
   const restoreNow = async () => {
@@ -86,7 +89,8 @@ export default function StorageLocationCard({ onStatus }: { onStatus: (s: Status
     report({ ok: true, msg: "Backup folder forgotten." });
   };
 
-  const targets = allBackupTargets();
+  const native = isNativeApp();
+  const targets = allBackupTargets().filter((target) => !native || target.kind === "opfs");
 
   return (
     <SectionCard
@@ -126,7 +130,9 @@ export default function StorageLocationCard({ onStatus }: { onStatus: (s: Status
           ))}
         </div>
 
-        <p className="text-[10px] leading-relaxed text-ink-2 px-0.5">{KIND_HINT[kind]}</p>
+        <p className="text-[10px] leading-relaxed text-ink-2 px-0.5">{native
+          ? "Private on this device. Uninstalling or clearing app data removes these backups too. Use Export below to share a portable backup."
+          : KIND_HINT[kind]}</p>
 
         <div className="flex items-center justify-between gap-2 rounded-lg bg-surface-2 px-3 py-2">
           <span className="text-[10px] text-ink-2">Current location</span>

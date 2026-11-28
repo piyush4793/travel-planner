@@ -75,11 +75,15 @@ export const fileSystemBackupTarget: BackupTargetPort = {
   },
 
   async readLatest(): Promise<BackupRecord | null> {
-    const handle = await usableHandle(false);
-    if (!handle) return null;
-    const appDir = await openAppDir(handle, false);
-    if (!appDir) return null;
-    return readFileInDir(appDir, BACKUP_FILENAME);
+    try {
+      const handle = await usableHandle(false);
+      if (!handle) return null;
+      const appDir = await openAppDir(handle, false);
+      if (!appDir) return null;
+      return await readFileInDir(appDir, BACKUP_FILENAME);
+    } catch {
+      return null; // stored handle unreadable or permission query failed
+    }
   },
 
   async location(): Promise<string> {

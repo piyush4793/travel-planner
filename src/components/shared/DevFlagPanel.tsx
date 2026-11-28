@@ -4,11 +4,6 @@ import { getFeatureFlags, setFeatureFlag, PAID_FLAGS, type FeatureFlags } from "
 import { LS_KEYS } from "../../core/lsKeys";
 import { removeLS } from "../../core/storage";
 
-const IS_DEV = typeof window !== "undefined" &&
-  (window.location.hostname === "localhost" ||
-   window.location.hostname === "127.0.0.1" ||
-   new URLSearchParams(window.location.search).has("dev"));
-
 type FlagMeta = { label: string; description: string };
 
 const FLAG_META: Record<keyof FeatureFlags, FlagMeta> = {
@@ -17,18 +12,19 @@ const FLAG_META: Record<keyof FeatureFlags, FlagMeta> = {
   pdfExport:             { label: "PDF Export", description: "Export itineraries as PDF from country panel" },
   searchableHomeCountry: { label: "Searchable Home Country", description: "Dropdown with all 197 countries" },
   multiCountryPlanning:  { label: "Multi-Country Planning", description: "Select multiple countries on the Plan page to build one multi-country trip" },
+  cinematic:             { label: "Cinematic", description: "Animated itinerary journey; enabled on web, disabled in the Android app" },
 };
 
 // Derived from PAID_FLAGS — single source of truth in featureFlags.ts
 const PAID_CHILDREN = (Object.keys(FLAG_META) as (keyof FeatureFlags)[]).filter((k) => PAID_FLAGS.has(k));
 const FREE_FLAGS = (Object.keys(FLAG_META) as (keyof FeatureFlags)[]).filter((k) => k !== "paidFeatures" && !PAID_FLAGS.has(k));
 
+/**
+ * Developer-only local overrides. App mounts this panel only in Vite dev
+ * builds (import.meta.env.DEV); production builds never include it, and
+ * featureFlags ignores stored overrides outside dev.
+ */
 export default function DevFlagPanel({ size = "sm" }: { size?: "sm" | "md" }) {
-  if (!IS_DEV) return null;
-  return <DevFlagPanelInner size={size} />;
-}
-
-function DevFlagPanelInner({ size }: { size: "sm" | "md" }) {
   const [open, setOpen] = useState(false);
   const [flags, setFlags] = useState<FeatureFlags>(getFeatureFlags);
   const panelRef = useRef<HTMLDivElement>(null);

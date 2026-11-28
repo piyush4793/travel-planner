@@ -1,6 +1,63 @@
 # Travel Planner — Copilot Instructions
 
-Vite 5 + React 18 + TypeScript + Tailwind CSS + MapLibre GL. Personal travel planner — no backend, no server, purely client-side. All state lives in localStorage. The app currently spans 20+ components, 9 custom hooks, and offline itinerary coverage for all 198 rule-backed destinations.
+## Android and release hardening
+
+- Web: `npm run build` → `dist/`; Android: `npm run android:sync` →
+  `dist-native/` plus `cap sync android`. Keep web/base URLs independent.
+- PRs require an Unreleased entry in `CHANGELOG.md`, web validation and unsigned
+  Android build/lint checks. A push to `main` triggers the existing Pages workflow;
+  verify its deployed commit and live assets, not only an HTTP 200 response.
+  Web deployment never implies Play publication or completed native-device QA.
+- Android requires JDK 21, SDK 36 and WebView 109+. Keep the
+  `https://localhost` WebView origin stable to preserve installed users' data.
+- Native code belongs behind `src/core/platform/` adapters, not direct plugin
+  calls scattered through views. Serialize sharing, treat cancellation neutrally,
+  and never count opening a share sheet as a durable backup.
+- Owner feature policy is `src/core/release/releaseConfig.ts`, per web/android.
+  Production ignores `tp_features`; release builds must use production NODE_ENV.
+  `cinematic` is enabled on web (including mobile browsers) and disabled on Android;
+  gate both its toolbar action and `usePlanCinematic` lifecycle, not only CSS.
+  Feature gates are not trusted purchase entitlements. No billing/ads/tracking
+  should be activated without a separate approved product/security design.
+- Keep packaged assets local; do not use Capacitor `server.url` for production.
+  Android FileProvider may expose only `cache/roamwise-shares/`.
+- `MainActivity` owns native system-bar/cutout/keyboard bounds, including body
+  portals such as Settings. Keep SystemBars `insetsHandling: "disable"` so two
+  inset owners do not conflict; do not add fixed status-bar pixel padding in CSS.
+  Retest rotation, keyboard and gesture/three-button navigation after changes.
+- `npm run android:debug`, `npm run android:bundle`, `npm run android:lint`
+  are native checks. Release bundles are unsigned unless all upload-key values
+  are supplied securely. Never commit keystores, signing properties or passwords.
+- Privacy text in Settings → General and `public/privacy.html` must agree about
+  local storage, optional map/image requests, Google handoff and system backups.
+- Saved-trip mutations verify writes before changing gallery state. Preserve the
+  failed-save retry, merge later mutations into pending changes, and avoid
+  celebrating/confirming failed persistence.
+- Restore confirmation uses ModalShell alertdialog; lock the underlying Settings
+  shell until it closes so Escape/Back dismiss only the topmost dialog.
+- Keep startup backup/probe work shared but cancellation per effect subscription;
+  a one-run boolean loses its result during Strict Mode's effect replay.
+- Pointer cancellation must not commit route order. Home-country keyboard/Back
+  dismissal restores its trigger; outside clicks must not steal focus, and empty
+  search results must never expose a nonexistent active descendant.
+- Vitest defaults to two workers. Keep `test:coverage` a direct runner command so
+  `npm run test:coverage -- --maxWorkers=1 --pool=forks` forwards resource limits.
+- Service-worker updates wait for current tabs to close; never restore automatic
+  mid-editor reload. Production CSP must keep PDF and MapLibre worker paths working.
+- Use `useEscapeDismiss` for overlay Escape handling, not independent global
+  listeners; nested portals must dismiss only the foreground surface. Register
+  device Back separately with `useDeviceBack`/`useBackDismiss`.
+- Keep MapLibre runtime imports out of pure cinematic utilities and the
+  reduced-motion wrapper; only the animated player acquires the runtime.
+- The web precache plugin includes boot-critical lazy PlanView/FreTour, static
+  imports and CSS, not optional maps/PDF or every destination chunk. Test a first
+  online visit followed by its first offline reload; a second visit hides races.
+  Android bundles all rules; web offline destination access needs prior loading.
+- Publishing still needs owner-confirmed app ID, signing, Play verification/testing,
+  hosted privacy/support pages and physical-device QA. Never equate an unsigned
+  bundle or an emulator pass with store approval.
+
+Vite 7 + Vitest 4 + React 18 + TypeScript + Tailwind CSS + MapLibre GL 6. Use Node 22.12+ LTS or Node 24+ (Node 23 is unsupported). Personal travel planner — no backend, no server, purely client-side. All state lives in localStorage, with optional Android system backup and native sharing. Offline itinerary coverage spans all 198 rule-backed destinations.
 
 ---
 
@@ -9,7 +66,7 @@ Vite 5 + React 18 + TypeScript + Tailwind CSS + MapLibre GL. Personal travel pla
 ```bash
 npx tsc --noEmit        # fastest type-check loop
 npm test                # Vitest suite (run for current totals)
-npm run test:coverage   # coverage report (must stay ≥ 92% total statements/lines)
+npm run test:coverage   # coverage report (≥93% statements, ≥95% lines)
 npm run build           # tsc && vite build
 npm run validate        # tsc + tests(+coverage) + knip + build
 ```
@@ -17,7 +74,7 @@ npm run validate        # tsc + tests(+coverage) + knip + build
 Run `npx tsc --noEmit` and `npm run build` before and after every change set. Use `npm test` whenever behavior changes or when documentation references current suite counts. `npm run validate` is the full confidence pass.
 Before committing, ensure adequate test coverage for the behavior you changed (add or update TCs so regressions are caught).
 
-**Coverage gate (hard):** the pre-commit hook and `npm run validate` run `vitest run --coverage`, which enforces a **global floor of 92% statements/lines, 87% branches, 88% functions** (set in `vite.config.ts` `coverage.thresholds`). A commit is blocked if total coverage drops below those floors. Per-directory thresholds also apply (`src/utils/**` 60/50/60, `src/core/utils/**` 80/70/80, etc.). Raise the floor when coverage rises; never lower it to force a commit through.
+**Coverage gate (hard):** the pre-commit hook and `npm run validate` run `vitest run --coverage`, which enforces a **global floor of 93% statements, 95% lines, 87% branches, 92% functions** (set in `vite.config.ts` `coverage.thresholds`). A commit is blocked if total coverage drops below those floors. Per-directory thresholds also apply (`src/utils/**` 60/50/60, `src/core/utils/**` 80/70/80, etc.). Raise the floor when coverage rises; never lower it to force a commit through.
 
 Current testing priority:
 - Run coverage for current totals. New refinement suites cover request binding, immutable transforms, storage/quota/corruption, preview/acceptance, active-route exports and backup. Existing suites cover Plan/itinerary, General/Backup settings, Trips, cinematic pure engine, imports, storage, App orchestration and platform backup; real WebGL-heavy shells remain integration-heavy.
@@ -489,12 +546,13 @@ System in `src/core/featureFlags.ts`. Stored in `tp_features` localStorage key.
 | `paidFeatures` | `true` | system | Master gate — enables premium features |
 | `tripRefinement` | `true` | paid | Keyless Google handoff, validated preview and custom versions |
 | `pdfExport` | `true` | paid | Export itineraries as PDF |
+| `cinematic` | Web: `true`; Android: `false` | free | Animated journey; hide its action and block opening on disabled targets. Mobile web remains enabled. |
 | `searchableHomeCountry` | `false` | free | Searchable home-country dropdown |
 | `multiCountryPlanning` | `true` | free | Multi-country planning on `#plan` (multi-select picker + tray, up to `MAX_TRIP_UNITS`=4); enabled by default. Wizard surfaces mold from the selection via the `DestinationSource` seam |
 
 **Adding a new flag:**
 1. Add to `FeatureFlags` type in `featureFlags.ts`
-2. Add default to `DEFAULTS`
+2. Set both target values in `RELEASE_FEATURES` in `release/releaseConfig.ts` and add dev-panel metadata
 3. Use `isEnabled('flagName')` to check
 4. Document in README, DESIGN, and this file
 

@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { useBreakpoint } from "../../hooks/useBreakpoint";
 import { useBackDismiss } from "../../hooks/useBackDismiss";
+import { useDeviceBack } from "../../hooks/useDeviceBack";
+import { useEscapeDismiss } from "@/hooks/useEscapeDismiss";
 
 type Props = {
   label: string;
@@ -14,10 +15,11 @@ export default function FilterChip({ label, active, children }: Props) {
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const btnRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const isMobile = useBreakpoint() === "mobile";
+  const deviceBack = useDeviceBack();
 
-  // On mobile, let the device Back button close the dropdown first.
-  useBackDismiss(open && isMobile, () => setOpen(false));
+  // On phones and in the Android app, let device Back close the dropdown first.
+  useBackDismiss(open && deviceBack, () => setOpen(false));
+  useEscapeDismiss(open, () => { setOpen(false); btnRef.current?.focus(); });
 
   function toggle() {
     if (btnRef.current) {
@@ -51,7 +53,7 @@ export default function FilterChip({ label, active, children }: Props) {
   useEffect(() => {
     if (!open) return;
     // Move focus to first focusable in panel
-    requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
       const items = panelRef.current?.querySelectorAll<HTMLElement>(
         'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
       );
@@ -64,15 +66,11 @@ export default function FilterChip({ label, active, children }: Props) {
         !panelRef.current?.contains(e.target as Node)
       ) setOpen(false);
     }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") { setOpen(false); btnRef.current?.focus(); }
-    }
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
     document.addEventListener("keydown", trapFocus);
     return () => {
+      cancelAnimationFrame(frame);
       document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
       document.removeEventListener("keydown", trapFocus);
     };
   }, [open, trapFocus]);

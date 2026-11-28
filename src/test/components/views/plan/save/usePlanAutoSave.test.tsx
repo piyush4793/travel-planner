@@ -72,6 +72,17 @@ describe("usePlanAutoSave", () => {
     expect(params.onSaveTrip).toHaveBeenCalledTimes(1);
   });
 
+  it("does not celebrate or toast a failed save, and retries unchanged content on the next attempt", () => {
+    const onSaveTrip = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    const params = baseParams({ onSaveTrip });
+    const { result, rerender } = renderHook((p) => usePlanAutoSave(p), { initialProps: params });
+    expect(result.current.showReveal).toBe(false);
+    expect(result.current.showSavedToast).toBe(false);
+    rerender({ ...params, plan: mkPlan() });
+    expect(onSaveTrip).toHaveBeenCalledTimes(2);
+    expect(result.current.showReveal).toBe(true);
+  });
+
   it("toasts on a genuine edit (budget-basis switch)", () => {
     localStorage.setItem("tp_plan_reveal_seen", "true"); // skip the reveal
     const params = baseParams();

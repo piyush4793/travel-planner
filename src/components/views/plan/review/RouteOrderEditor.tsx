@@ -78,7 +78,7 @@ export default function RouteOrderEditor({ stops, anchorName, onSetAnchor, onReo
   const endDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (dragIndex === null) return;
     e.currentTarget.releasePointerCapture?.(e.pointerId);
-    if (overIndex !== null && overIndex !== dragIndex) onReorder(dragIndex, overIndex);
+    if (e.type !== "pointercancel" && overIndex !== null && overIndex !== dragIndex) onReorder(dragIndex, overIndex);
     setDragIndex(null);
     setOverIndex(null);
   };
@@ -116,7 +116,7 @@ export default function RouteOrderEditor({ stops, anchorName, onSetAnchor, onReo
                   else if (e.key === "ArrowDown") { e.preventDefault(); keyboardMove(i, 1, s.name); }
                 }}
                 aria-label={`Reorder ${s.name}, position ${i + 1} of ${stops.length}. Use arrow up and down keys to move.`}
-                className="focus-ring-emerald flex h-7 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2 active:cursor-grabbing"
+                className="focus-ring-emerald flex min-h-[32px] min-w-[32px] shrink-0 cursor-grab touch-none items-center justify-center rounded text-ink-4 transition-colors hover:bg-surface-3 hover:text-ink-2 active:cursor-grabbing"
               >
                 <span aria-hidden="true" className="text-[13px] leading-none">⠿</span>
               </button>

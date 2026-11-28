@@ -71,6 +71,37 @@ describe("ItineraryView", () => {
     await waitFor(() => expect(screen.getAllByTitle("Copied!").length).toBeGreaterThan(0));
   });
 
+  it("keeps the copy button quiet when clipboard access is denied", async () => {
+    const writeText = vi.fn().mockRejectedValue(new DOMException("denied", "NotAllowedError"));
+    Object.assign(navigator, { clipboard: { writeText } });
+    const unhandled = vi.fn();
+    window.addEventListener("unhandledrejection", unhandled);
+
+    render(<ItineraryView plan={plan} rule={rule} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Copy route link" })[0]);
+
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(screen.getAllByTitle("Copy route link").length).toBeGreaterThan(0);
+    window.removeEventListener("unhandledrejection", unhandled);
+  });
+
+  it("gives activity map/search shortcuts names, focus styling and minimum hit areas", () => {
+    render(<ItineraryView plan={plan} rule={rule} />);
+
+    const maps = screen.getByRole("link", { name: "View Shibuya Crossing on Google Maps" });
+    const search = screen.getByRole("link", { name: "Search Shibuya Crossing for booking or info" });
+    for (const link of [maps, search]) {
+      expect(link.className).toContain("focus-ring-emerald");
+      expect(link.className).toContain("min-h-[32px]");
+      expect(link.className).toContain("min-w-[32px]");
+    }
+    const group = maps.parentElement!;
+    expect(group.className).toContain("focus-within:opacity-100");
+    expect(group.className).toContain("[@media(hover:none)]:opacity-100");
+  });
+
   it("expands a transport mode comparison when the connection carries modes", () => {
     const ruleWithModes: CountryRule = {
       ...rule,

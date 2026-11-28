@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   initServiceWorker,
   unregisterServiceWorkers,
@@ -41,7 +41,18 @@ function mockCaches(keys: string[]) {
   return { del };
 }
 
+beforeEach(() => {
+  vi.spyOn(window, "addEventListener");
+  vi.spyOn(document, "addEventListener");
+});
+
 afterEach(() => {
+  for (const [type, handler, options] of vi.mocked(window.addEventListener).mock.calls) {
+    window.removeEventListener(type, handler, options);
+  }
+  for (const [type, handler, options] of vi.mocked(document.addEventListener).mock.calls) {
+    document.removeEventListener(type, handler, options);
+  }
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -99,7 +110,7 @@ describe("initServiceWorker", () => {
     expect(register).toHaveBeenCalledOnce();
   });
 
-  it("auto-reloads once when a new worker takes control of a controlled page", () => {
+  it("never reloads an active page when a worker changes", () => {
     vi.stubEnv("PROD", true);
     vi.stubEnv("DEV", false);
     const reload = vi.fn();
@@ -112,11 +123,8 @@ describe("initServiceWorker", () => {
       const { swListeners } = mockRegistrations(0, { controller: true });
 
       initServiceWorker();
-      expect(swListeners.controllerchange).toBeTypeOf("function");
-
-      swListeners.controllerchange({});
-      swListeners.controllerchange({});
-      expect(reload).toHaveBeenCalledOnce();
+      expect(swListeners.controllerchange).toBeUndefined();
+      expect(reload).not.toHaveBeenCalled();
     } finally {
       Object.defineProperty(window, "location", {
         configurable: true,

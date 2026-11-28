@@ -26,7 +26,13 @@ export function useHashView(fallback: AppView = "plan") {
   // longer the current entry when the rewind checks — it correctly skips.
   useLayoutEffect(() => {
     const hash = `#${view}`;
-    if (window.location.hash !== hash) window.history.pushState(null, "", hash);
+    if (window.location.hash !== hash) {
+      // Replace a missing/invalid landing hash instead of stacking a second entry,
+      // so the first Back leaves the app (Android minimises) rather than no-op.
+      const current = window.location.hash.slice(1) as AppView;
+      if (!VALID_VIEWS.includes(current)) window.history.replaceState(null, "", hash);
+      else window.history.pushState(null, "", hash);
+    }
   }, [view]);
 
   useEffect(() => {

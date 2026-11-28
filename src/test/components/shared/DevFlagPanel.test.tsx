@@ -23,6 +23,7 @@ describe("DevFlagPanel", () => {
       pdfExport: true,
       searchableHomeCountry: false,
       multiCountryPlanning: true,
+      cinematic: true,
     });
   });
 

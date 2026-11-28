@@ -35,10 +35,16 @@ export function loadLS<T>(key: string, fallback: T, validate?: (v: unknown) => v
   }
 }
 
+/**
+ * Persist a JSON value. Returns true only when the value can be read back:
+ * the web adapter swallows quota/private-mode errors, so a successful setItem
+ * call alone does not prove the data was stored.
+ */
 export function saveLS<T>(key: string, value: T): boolean {
   try {
-    _storage.setItem(key, JSON.stringify(value));
-    return true;
+    const serialized = JSON.stringify(value);
+    _storage.setItem(key, serialized);
+    return _storage.getItem(key) === serialized;
   } catch (e) {
     // Surface quota-exceeded errors via console so callers can act on return value
     if (e instanceof DOMException && (e.name === "QuotaExceededError" || e.code === 22)) {

@@ -1,4 +1,5 @@
 import type { BackupRecord, BackupTargetPort, BackupWriteResult } from "../../ports/BackupTargetPort";
+import { downloadFile } from "../../platform/fileExport";
 
 function datedFilename(): string {
   const stamp = new Date().toISOString().slice(0, 10);
@@ -27,17 +28,10 @@ export const downloadBackupTarget: BackupTargetPort = {
   async write(text: string): Promise<BackupWriteResult> {
     if (typeof document === "undefined") return { ok: false, location: "", reason: "no-dom" };
     const name = datedFilename();
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-    try {
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = name;
-      anchor.rel = "noopener";
-      anchor.click();
-      return { ok: true, location: `Downloads / ${name}` };
-    } finally {
-      URL.revokeObjectURL(url);
+    if (!downloadFile(new Blob([text], { type: "application/json" }), name)) {
+      return { ok: false, location: "", reason: "no-download" };
     }
+    return { ok: true, location: `Downloads / ${name}` };
   },
 
   async readLatest(): Promise<BackupRecord | null> {

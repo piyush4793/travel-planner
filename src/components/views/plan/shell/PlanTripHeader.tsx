@@ -161,7 +161,7 @@ function PlanTripHeaderInner({
                   ))}
                 </span>
                 {selection.length > namedStops && (
-                  <Tooltip variant="wrap" text={routeLabel} triggerClassName="ml-1.5 shrink-0">
+                  <Tooltip variant="wrap" text={routeLabel} triggerClassName="ml-1.5 inline-flex min-h-[32px] min-w-[32px] shrink-0 items-center justify-center">
                     <span className="rounded-full bg-surface-3 px-1.5 py-0.5 text-[11px] font-bold text-ink-2">
                       +{selection.length - namedStops}
                     </span>

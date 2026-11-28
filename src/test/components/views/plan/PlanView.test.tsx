@@ -4,7 +4,7 @@ import PlanView from "@/components/views/plan/PlanView.tsx";
 import { setFeatureFlag } from "@/core/featureFlags.ts";
 import { loadPlanDraft } from "@/components/views/plan/shell/planDraft.ts";
 import type { Country } from "@/core/types.ts";
-import type maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 
 const COUNTRY: Country = {
   name: "Testland (no rule)",

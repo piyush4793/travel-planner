@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
-import type maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 import type { Country } from "../../../core/types";
 import type { BudgetBasis } from "../../../core/utils/budget";
 import { cityExperienceOptions } from "../../../core/utils/cityExperiences";
@@ -35,6 +35,8 @@ import { useTripExperiences } from "../../../hooks/useTripExperiences";
 import { useTripRules } from "../../../hooks/useTripRules";
 import { useTripPlanner, type TripPlannerSeed } from "../../../hooks/useTripPlanner";
 import { usePlanCinematic } from "./usePlanCinematic";
+import CinematicOverview from "../../country/cinematic/CinematicOverview";
+import type { MapStatus } from "../MapView";
 
 const ItineraryCinematic = lazy(() => import("../../country/ItineraryCinematic"));
 
@@ -56,7 +58,7 @@ type Props = {
   setBudgetBasis: (b: BudgetBasis) => void;
   homeCountry: string;
   /** Persist the composed trip (single or multi) as a self-contained snapshot. */
-  onSaveTrip?: (snapshot: Omit<SavedTrip, "id" | "favorite">) => void;
+  onSaveTrip?: (snapshot: Omit<SavedTrip, "id" | "favorite">) => boolean | void;
   /** Whether the saved trip with this route signature is favourited. */
   isTripFavorite?: (routeName: string) => boolean;
   /** Toggle the saved trip's favourite by route signature (acts on the trip). */
@@ -76,6 +78,8 @@ type Props = {
   matchSavedTrip?: (countries: string[]) => SavedTrip | null;
   /** Shared always-mounted MapView the cinematic overlay animates over. */
   mainMapRef?: RefObject<maplibregl.Map | null>;
+  /** Readiness of the on-demand map behind the cinematic overlay. */
+  mapStatus?: MapStatus;
   /** Report cinematic open/close so App can reveal the hidden MapView. */
   onCinematicChange?: (active: boolean) => void;
 };
@@ -97,7 +101,7 @@ const STEP_META: Record<StepKey, StepMeta> = {
  * is inferred behind the scenes and tunable on Review; cities are a result you
  * edit, never a filter that fights vibe.
  */
-export default function PlanView({ countries, savedTrips, budgetBasis, setBudgetBasis, homeCountry, onSaveTrip, isTripFavorite, onToggleTripFavorite, onRecordPlanned, onUpdateNotes, openTrip, startNewNonce, matchSavedTrip, mainMapRef, onCinematicChange }: Props) {
+export default function PlanView({ countries, savedTrips, budgetBasis, setBudgetBasis, homeCountry, onSaveTrip, isTripFavorite, onToggleTripFavorite, onRecordPlanned, onUpdateNotes, openTrip, startNewNonce, matchSavedTrip, mainMapRef, mapStatus = "ready", onCinematicChange }: Props) {
   // Rehydrate a saved draft once so a refresh resumes where the user left off.
   const draft0 = useRef(loadPlanDraft()).current;
   const multiCountry = isEnabled("multiCountryPlanning");
@@ -646,11 +650,17 @@ export default function PlanView({ countries, savedTrips, budgetBasis, setBudget
       {mainMapRef && cinematicRoute && (
         <ErrorBoundary fallback={null} onError={closeCinematic}>
           <Suspense fallback={null}>
-            <ItineraryCinematic
-              route={cinematicRoute}
-              mainMapRef={mainMapRef}
-              onClose={closeCinematic}
-            />
+            {mapStatus === "failed" ? (
+              <CinematicOverview title={cinematicRoute.title} stops={cinematicRoute.stops} onClose={closeCinematic}
+                notice="The animated map is unavailable on this device right now, so here is your route summary." />
+            ) : (
+              <ItineraryCinematic
+                route={cinematicRoute}
+                mainMapRef={mainMapRef}
+                mapReady={mapStatus === "ready"}
+                onClose={closeCinematic}
+              />
+            )}
           </Suspense>
         </ErrorBoundary>
       )}

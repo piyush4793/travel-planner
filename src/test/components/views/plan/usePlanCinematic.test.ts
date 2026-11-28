@@ -2,12 +2,41 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { usePlanCinematic } from "@/components/views/plan/usePlanCinematic";
 import type { CinematicRoute } from "@/components/country/cinematic/engine";
+import { setFeatureFlag } from "@/core/featureFlags";
 
 const fakeRoute = { signature: "A" } as unknown as CinematicRoute;
 
 describe("usePlanCinematic", () => {
   afterEach(() => {
+    setFeatureFlag("cinematic", true);
     vi.restoreAllMocks();
+  });
+
+  it("does not open the overlay or activate the map when Cinematic is disabled", () => {
+    setFeatureFlag("cinematic", false);
+    const onCinematicChange = vi.fn();
+    const { result } = renderHook(() => usePlanCinematic({ selectionSig: "Japan", onCinematicChange }));
+
+    act(() => result.current.openCinematic(fakeRoute));
+
+    expect(result.current.cinematicRoute).toBeNull();
+    expect(onCinematicChange).not.toHaveBeenCalledWith(true);
+  });
+
+  it("closes an active journey when disabled and does not restore it when re-enabled", () => {
+    const onCinematicChange = vi.fn();
+    const { result, rerender } = renderHook(() => usePlanCinematic({ selectionSig: "Japan", onCinematicChange }));
+    act(() => result.current.openCinematic(fakeRoute));
+    expect(result.current.cinematicRoute).toBe(fakeRoute);
+
+    setFeatureFlag("cinematic", false);
+    rerender();
+    expect(result.current.cinematicRoute).toBeNull();
+    expect(onCinematicChange).toHaveBeenLastCalledWith(false);
+
+    setFeatureFlag("cinematic", true);
+    rerender();
+    expect(result.current.cinematicRoute).toBeNull();
   });
 
   it("opens and closes the overlay, reporting active state", () => {

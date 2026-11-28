@@ -82,6 +82,17 @@ describe("storage — adapter injection & quota handling", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("QuotaExceeded writing key \"big\""));
   });
 
+  it("returns false when the web adapter silently drops a quota-exceeded write", () => {
+    setStorageAdapter(original);
+    localStorage.setItem("kept", JSON.stringify("old"));
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+
+    expect(saveLS("kept", "new")).toBe(false);
+    expect(loadLS("kept", "")).toBe("old");
+  });
+
   it("returns false without warning for non-quota write failures", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const failingAdapter: StoragePort = {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { loadLS, saveLS } from "../core/storage";
 import { LS_KEYS } from "../core/lsKeys";
 import { sanitizeSavedTrips, type SavedTrip } from "../core/utils/savedTrips";
@@ -27,36 +27,51 @@ function newId(): string {
  */
 export function useSavedTrips() {
   const [savedTrips, setSavedTrips] = useState<SavedTrip[]>(loadSavedTrips);
+  const current = useRef(savedTrips);
+  const pending = useRef<SavedTrip[] | null>(null);
+  const [saveError, setSaveError] = useState(false);
 
-  useEffect(() => { saveLS(LS_KEYS.SAVED_TRIPS, savedTrips); }, [savedTrips]);
+  const commit = useCallback((next: SavedTrip[]) => {
+    if (!saveLS(LS_KEYS.SAVED_TRIPS, next)) {
+      pending.current = next;
+      setSaveError(true);
+      return false;
+    }
+    current.current = next;
+    pending.current = null;
+    setSavedTrips(next);
+    setSaveError(false);
+    return true;
+  }, []);
+  const retrySave = useCallback(() => pending.current ? commit(pending.current) : true, [commit]);
 
   const upsert = useCallback((snapshot: Omit<SavedTrip, "id" | "favorite">) => {
-    setSavedTrips((prev) => {
-      const idx = prev.findIndex((t) => t.name === snapshot.name);
-      if (idx === -1) return [{ ...snapshot, id: newId() }, ...prev];
-      const existing = prev[idx];
-      const next = [...prev];
-      // Preserve identity, favourite and original save time; refresh the content.
-      next[idx] = { ...snapshot, id: existing.id, favorite: existing.favorite, savedAt: existing.savedAt };
-      return next;
-    });
-  }, []);
+    const prev = pending.current ?? current.current;
+    const idx = prev.findIndex((t) => t.name === snapshot.name);
+    if (idx === -1) return commit([{ ...snapshot, id: newId() }, ...prev]);
+    const existing = prev[idx];
+    const next = [...prev];
+    next[idx] = { ...snapshot, id: existing.id, favorite: existing.favorite, savedAt: existing.savedAt };
+    return commit(next);
+  }, [commit]);
 
-  const remove = useCallback((id: string) => {
-    setSavedTrips((prev) => prev.filter((t) => t.id !== id));
-  }, []);
+  const remove = useCallback((id: string) =>
+    commit((pending.current ?? current.current).filter((t) => t.id !== id)), [commit]);
 
-  const toggleFavorite = useCallback((id: string) => {
-    setSavedTrips((prev) => prev.map((t) => (t.id === id ? { ...t, favorite: !t.favorite } : t)));
-  }, []);
+  const toggleFavorite = useCallback((id: string) =>
+    commit((pending.current ?? current.current).map((t) => (t.id === id ? { ...t, favorite: !t.favorite } : t))), [commit]);
 
   // Favourite by route signature (name) — used by the Plan wizard, which knows
   // the composed route it just auto-saved but not its store id.
-  const toggleFavoriteByName = useCallback((name: string) => {
-    setSavedTrips((prev) => prev.map((t) => (t.name === name ? { ...t, favorite: !t.favorite } : t)));
+  const toggleFavoriteByName = useCallback((name: string) =>
+    commit((pending.current ?? current.current).map((t) => (t.name === name ? { ...t, favorite: !t.favorite } : t))), [commit]);
+
+  const reload = useCallback(() => {
+    current.current = loadSavedTrips();
+    setSavedTrips(current.current);
+    setSaveError(false);
+    pending.current = null;
   }, []);
 
-  const reload = useCallback(() => setSavedTrips(loadSavedTrips()), []);
-
-  return { savedTrips, upsert, remove, toggleFavorite, toggleFavoriteByName, reload } as const;
+  return { savedTrips, saveError, retrySave, upsert, remove, toggleFavorite, toggleFavoriteByName, reload } as const;
 }

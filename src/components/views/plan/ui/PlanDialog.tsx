@@ -1,8 +1,8 @@
 import type { ReactNode, Ref } from "react";
 import ModalShell from "@/components/shared/ModalShell";
 import { SheetCloseButton, SheetGrip } from "./sheetChrome";
-import { useBreakpoint } from "@/hooks/useBreakpoint";
 import { useBackDismiss } from "@/hooks/useBackDismiss";
+import { useDeviceBack } from "@/hooks/useDeviceBack";
 
 const ACTION = "focus-ring-emerald inline-flex min-h-[44px] items-center justify-center rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 export const PLAN_BUTTON = `${ACTION} border-line-strong bg-surface-1 text-brand-800 hover:bg-brand-50`;
@@ -18,7 +18,9 @@ export default function PlanDialog({ children, label, onClose, wide = false, rol
   role?: "dialog" | "alertdialog";
   describedBy?: string;
 }) {
-  useBackDismiss(useBreakpoint() !== "mobile", onClose);
+  // ModalShell owns device Back where it applies; elsewhere (desktop web) this
+  // guard keeps an open dialog from staying over a planner step changed by Back.
+  useBackDismiss(!useDeviceBack(), onClose);
   return (
     <ModalShell
       open

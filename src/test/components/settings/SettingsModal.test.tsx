@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SettingsModal from "@/components/settings/SettingsModal.tsx";
 import { LS_KEYS } from "@/core/lsKeys.ts";
@@ -65,9 +65,9 @@ describe("SettingsModal", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
-    mocks.exportFullBackup.mockResolvedValue(undefined);
-    mocks.exportCountriesCSV.mockResolvedValue(undefined);
-    mocks.exportCountriesXLSX.mockResolvedValue(undefined);
+    mocks.exportFullBackup.mockResolvedValue("downloaded");
+    mocks.exportCountriesCSV.mockResolvedValue("downloaded");
+    mocks.exportCountriesXLSX.mockResolvedValue("saved");
     mocks.importCountriesCSV.mockResolvedValue({ ok: true, countries: [] });
     mocks.parseBackupFile.mockResolvedValue({ ok: false, msg: "bad file" });
     mocks.applyBackup.mockReturnValue({ ok: true, msg: "Restored!" });
@@ -109,7 +109,9 @@ describe("SettingsModal", () => {
     const read = vi.spyOn(localStorage, "getItem");
     const { user } = renderSettings();
     expect(screen.getAllByRole("tab")).toHaveLength(2);
-    expect(screen.queryByText(/api key|provider|token pricing/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /api key/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /provider/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/token pricing/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: /backup/i }));
     expect(screen.getByText(/temporary ask ai drafts are not/i)).toBeInTheDocument();
     expect(read).not.toHaveBeenCalledWith("tp_llm_keys");
@@ -155,11 +157,42 @@ describe("SettingsModal", () => {
 
     await user.click(screen.getByRole("button", { name: /Countries CSV/i }));
     expect(mocks.exportCountriesCSV).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText("CSV exported!")).toBeInTheDocument();
+    expect(await screen.findByText("CSV downloaded!")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Countries XLSX/i }));
     expect(mocks.exportCountriesXLSX).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText("XLSX exported!")).toBeInTheDocument();
+    expect(await screen.findByText("XLSX saved!")).toBeInTheDocument();
+  });
+
+  it("does not report success when an export is cancelled, and reports real failures", async () => {
+    const { user } = renderSettings();
+    await user.click(screen.getByRole("tab", { name: /backup/i }));
+
+    mocks.exportFullBackup.mockResolvedValueOnce("cancelled");
+    await user.click(screen.getByRole("button", { name: /Full Backup \(JSON\)/i }));
+    await waitFor(() => expect(mocks.exportFullBackup).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/Full backup (saved|downloaded|shared)/i)).not.toBeInTheDocument();
+
+    mocks.exportFullBackup.mockRejectedValueOnce(new Error("disk full"));
+    await user.click(screen.getByRole("button", { name: /Full Backup \(JSON\)/i }));
+    expect(await screen.findByText("Export failed. Please try again.")).toBeInTheDocument();
+
+    mocks.exportFullBackup.mockResolvedValueOnce("shared");
+    await user.click(screen.getByRole("button", { name: /Full Backup \(JSON\)/i }));
+    expect(await screen.findByText(/Full backup shared\. Make sure you saved it somewhere safe\./)).toBeInTheDocument();
+  });
+
+  it("ignores a second export tap while the first is still open", async () => {
+    const { user } = renderSettings();
+    await user.click(screen.getByRole("tab", { name: /backup/i }));
+    let finish!: (v: string) => void;
+    mocks.exportFullBackup.mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+
+    const button = screen.getByRole("button", { name: /Full Backup \(JSON\)/i });
+    await user.click(button);
+    await user.click(button);
+    expect(mocks.exportFullBackup).toHaveBeenCalledTimes(1);
+    finish("cancelled");
   });
 
   it("previews a restore file and applies the backup on confirmation", async () => {
@@ -183,6 +216,18 @@ describe("SettingsModal", () => {
     expect(await screen.findByRole("heading", { name: /Restore Backup/i })).toBeInTheDocument();
     expect(screen.getByText(/2 countries/i)).toBeInTheDocument();
     expect(screen.getByText(/2 custom trip versions/i)).toBeInTheDocument();
+
+    const confirmation = screen.getByRole("alertdialog", { name: /restore backup/i });
+    const restoreButton = within(confirmation).getByRole("button", { name: /restore now/i });
+    restoreButton.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(within(confirmation).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(baseProps.onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+    await user.upload(restoreInput, file);
+    await screen.findByRole("alertdialog", { name: /restore backup/i });
 
     await user.click(screen.getByRole("button", { name: /Restore Now/i }));
     expect(mocks.applyBackup).toHaveBeenCalledWith({ data: true });
@@ -225,7 +270,7 @@ describe("SettingsModal", () => {
 
     await user.click(screen.getByRole("tab", { name: /backup/i }));
     await user.click(screen.getByRole("button", { name: "Weekly" }));
-    await user.selectOptions(screen.getByRole("combobox"), "Wednesday");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Weekly backup day" }), "Wednesday");
 
     const stored = JSON.parse(localStorage.getItem(LS_KEYS.BACKUP_SCHEDULE)!) as { weekday: number };
     expect(stored.weekday).toBe(3);

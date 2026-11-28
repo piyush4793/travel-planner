@@ -2,6 +2,72 @@
 
 A personal, map-based travel planner with a catalog of 197 world countries, an MRU-powered Recents board, and offline day-by-day itineraries for all 198 rule-backed destinations. The Plan landing lets you search the full catalog, re-rank by best season for a month, and browse by region — then explore itineraries with real costs, hotel picks, and transport connections. Built entirely free with no paid APIs or backend.
 
+### Android release preparation
+
+The same React UI now builds for the web and a bundled Capacitor Android shell.
+`npm run build` keeps the Pages base and writes `dist/`; `npm run android:sync`
+builds relative URLs in `dist-native/` and syncs them into `android/`. Android
+requires JDK 21, SDK 36 and WebView 109+. Build tooling uses Vite 7 / Vitest 4
+and requires Node 22.12+ LTS or Node 24+ (not Node 23). Native Back, external
+browser handoff, PDF/file sharing and private backup handling are isolated behind
+platform adapters.
+Cinematic maps now load only on request, not on every launch; the reduced-motion
+overview does not download the map runtime. Nested overlays dismiss one at a time
+with Escape or device Back, and measured planning controls have 32px minimum hit areas.
+Settings → General
+includes the privacy notice; the publishable policy page is `public/privacy.html`
+(deploy it before using its URL in Play Console).
+Saved-trip writes are verified before success is shown; a failed write retains
+the latest changes and offers Retry save. File-backup restore requires an accessible
+confirmation; restores verify persistence, with rollback attempted on failure.
+Startup checks retain their result across remount probes without duplicating
+backups. Cancelling a route drag leaves its order unchanged; home-country search
+restores keyboard focus and handles empty results without a missing active option.
+Test runs default to two workers; `npm run test:coverage -- --maxWorkers=1`
+forwards the limit directly to Vitest when conserving resources.
+
+Owner release switches live in `src/core/release/releaseConfig.ts`, separately for
+web and Android. Production ignores browser overrides and rejects builds with a
+non-production `NODE_ENV`. These switches control product rollout, not secure paid
+entitlements. Core planning is free; no ads, billing or tracking have been enabled.
+A one-time optional Pro unlock is a future option, not an implemented purchase.
+
+**Publishing checklist (owner actions; nothing is uploaded automatically):**
+
+1. Confirm Play Console account verification, developer display/contact details and
+   the permanent application ID (`io.github.piyush4793.roamwise` is the proposed
+   ID in both native configurations). Do not upload until the ID is confirmed.
+2. Keep the existing personal account for personally owned apps; use an organization
+   account when a business owns the app. Both can monetize. Review Google's public
+   identity/address disclosures before enabling monetization.
+3. Generate and securely retain an upload keystore outside Git. Set all four
+   `ROAMWISE_UPLOAD_STORE_FILE`, `ROAMWISE_UPLOAD_STORE_PASSWORD`,
+   `ROAMWISE_UPLOAD_KEY_ALIAS`, `ROAMWISE_UPLOAD_KEY_PASSWORD`, or use the ignored
+   `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`,
+   `keyPassword`). A partial configuration fails; with none, the bundle is unsigned
+   and **cannot be submitted**. Enroll in Play App Signing.
+4. Bump `package.json`'s version for releases; `versionCode` is derived from it.
+   `-ProamwiseBuild=N` (0–99) supports another upload of the same version.
+5. Run the web/Android checks, physical-phone and older-supported-WebView QA,
+   offline planning, process-restart persistence, native Back, PDF sharing, restore,
+   rotation and accessibility checks. Then build `npm run android:bundle`.
+6. Publish the privacy/support pages, supply app icons/screenshots and complete
+   Data safety, content rating, target audience, ads and other required App content
+   declarations. Local storage does not justify a blanket “no data collected” claim:
+   optional CARTO/Wikimedia requests and user-initiated Google links need review.
+7. Start internal testing, then the required closed test. Personal accounts created
+   after 13 November 2023 need at least 12 testers opted in continuously for 14 days
+   before applying for production access. Incorporate feedback and submit for review;
+   passing local checks does not guarantee Play approval.
+
+The US$25 registration is per developer account, not per app. Play requirements
+can change: consult [account types](https://support.google.com/googleplay/android-developer/answer/13634885),
+[testing](https://support.google.com/googleplay/android-developer/answer/14151465),
+[target API](https://support.google.com/googleplay/android-developer/answer/11926878),
+[signing](https://developer.android.com/studio/publish/app-signing) and
+[Data safety](https://support.google.com/googleplay/android-developer/answer/10787469)
+at submission time. No store account action, payment or signing secret is automated.
+
 ---
 
 ## Features
@@ -21,7 +87,7 @@ Mobile-first responsive layout — works on phones (375px+), tablets (768px+), a
 - **Navigation**: desktop uses a slim **luxury ivory/emerald** top bar (emerald wordmark + centered view pills — active pill emerald-filled — + Install/Share + Settings); **mobile uses a fixed bottom tab bar** (🧭 Plan · 🧳 Trips, active tab an emerald-tinted pill) with a minimal ivory top strip for brand + Install/Share + Settings (no hamburger menu). The PWA `theme-color`/manifest match the ivory bar for a seamless status-bar blend
 - **All modals**: full-screen on mobile (no rounded corners, full height); centered cards on desktop
 - **Saved-trip cards grid**: 1 col mobile → 2 col tablet → 3 col desktop
-- **Touch targets**: minimum 44px on all interactive elements
+- **Touch-target standard**: 32px minimum, with 44px preferred on phones; the audit distinguishes static checks from physical-device accessibility QA
 
 ---
 
@@ -146,7 +212,8 @@ All travel data lives in localStorage. The Settings modal (⚙️) includes a fu
 | **Restore Backup** | JSON | Replaces all localStorage data from a previously exported JSON backup |
 | **Import Countries** | CSV | Merges imported countries into your customs (existing entries updated, new ones added) |
 
-- **Save As dialog** — manual exports open native "Save As" file picker (Chrome/Edge) so you can choose where to save; auto-backups silently download to browser's default folder
+- **Save As dialog** — manual exports open native "Save As" file picker (Chrome/Edge) so you can choose where to save; auto-backups silently download to browser's default folder. Cancelling the picker is not recorded as a backup, and success messages distinguish *saved*, *downloaded* and (Android) *shared*
+- **Safe restore** — files over 10 MB (5 MB for CSV) are rejected before reading; a restore verifies every write and rolls back if storage is full, so it never reports success for data it could not store
 - **XLSX export** uses manual Office Open XML construction — no npm dependencies
 - **Temporary refinement drafts and retired provider data are excluded** from backups
 - **Backup reminders** — configurable (daily / weekly / monthly / never). Default: monthly. Overdue backups show a dismissible amber banner at the top
@@ -164,14 +231,24 @@ All travel data lives in localStorage. The Settings modal (⚙️) includes a fu
 ### PWA & Offline Mode
 Roamwise is a Progressive Web App — installable on desktop (Chrome/Edge) and mobile (Add to Home Screen):
 - **Service worker** — cache-first for static assets (JS/CSS/SVG/PNG), network-first for HTML with cache fallback; shell precaches PNG icons + manifest
-- **Works offline** — all 198 country itineraries, trip data, and the full UI work without internet
+- **Works offline** — Android bundles all 198 country rules and the UI. On the web,
+  the first successful service-worker install caches the planning shell; previously
+  loaded destination chunks remain available offline. Optional maps, images and
+  external booking/AI links still need a connection.
 - **Installable** — PNG icons (192/512 + maskable) satisfy Android/Chrome install criteria; onboarding-oriented **Install app** pill in the header/menu (in addition to the first-run tour) triggers the native prompt, with manual Add-to-Home-Screen guidance on iOS Safari
 - **Open app when installed** — once the PWA is installed, the header/menu detects it (`navigator.getInstalledRelatedApps()`) and swaps **Install** for a best-effort **Open app** action, so browser-tab users can jump to the installed app instead of re-installing
 - **Share the app** — an always-available header **Share** action (🔗 link icon + "Share app" tooltip — differentiated from the Plan header's itinerary **Share** 📤 by icon, since both keep the short "Share" label) that adapts to the device: on a **phone/tablet** it opens the **native share sheet** (Web Share → WhatsApp deep link `wa.me` → clipboard), so you can send Roamwise straight to WhatsApp, Messages, etc.; on **desktop** it copies the app link to the clipboard (the desktop native-share popover is mispositioned, so a clean copy is friendlier there) — either way people can pass Roamwise around and install it
 - **Rich link previews** — Open Graph + Twitter Card meta with a 1200×630 image render a proper card when the link is shared on WhatsApp/social
 - **Auto-updates** — service worker updates silently on new deploys
 
-> **Roadmap — Google Play:** the PWA can be wrapped as a Trusted Web Activity (TWA) for the Play Store. This requires hosting at an origin root (custom domain or root host) so `/.well-known/assetlinks.json` verifies — see `DESIGN.md`.
+### Android app (Capacitor)
+The same React app ships as an Android app (Capacitor 8, `android/`) with its web assets bundled in the APK/AAB, so planning works offline. It is a separate build: `npm run build` (GitHub Pages) is unchanged; `npm run build:android` writes relative-URL assets to `dist-native/`.
+
+- **Native behaviour** — hardware Back closes the open sheet/dialog, then walks the planner steps, then backgrounds the app; external links (Google, Maps, guides) open in the phone's browser; PDF and backup exports go through the Android share sheet; silent backups stay in app-private storage (removed on uninstall — export a copy to keep one).
+- **Commands** — `npm run android:sync` (build + `cap sync`), `npm run android:debug` (debug APK, installs as `io.github.piyush4793.roamwise.debug`), `npm run android:bundle` (release AAB), `npm run android:lint`. Requires Android SDK 36 and JDK 21.
+- **Release identity** — application ID `io.github.piyush4793.roamwise` (proposed; it becomes **permanent** on the first Play upload — confirm before uploading). `versionName` comes from `package.json`; `versionCode = major×10,000,000 + minor×100,000 + patch×100 + build` (`-ProamwiseBuild=N` re-uploads the same version).
+- **Upload signing** — never committed. Provide `ROAMWISE_UPLOAD_STORE_FILE`, `ROAMWISE_UPLOAD_STORE_PASSWORD`, `ROAMWISE_UPLOAD_KEY_ALIAS`, `ROAMWISE_UPLOAD_KEY_PASSWORD`, or the same four keys (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the git-ignored `android/keystore.properties`. Without them `bundleRelease` produces an **unsigned** AAB; a partial configuration fails the build. Play App Signing holds the app-signing key.
+- **Network use** — no analytics, ads or accounts. The app contacts CARTO (map style/tiles, only when an animated Cinematic starts), Wikimedia/Wikipedia/Wikidata (photos/info on demand), and opens Google/booking/guide sites only when you tap them. Android Auto Backup may copy app data to your Google account when end-to-end encryption is available.
 
 ---
 
@@ -196,7 +273,11 @@ Soft, non-blocking backup prompts appear as a bottom-centre toast (never a modal
 ---
 
 ### Feature Flags
-Stored in `tp_features` localStorage key. On localhost, use the 🛠 dev panel in the header to toggle flags live.
+The owner sets each build's flags in `src/core/release/releaseConfig.ts` (`RELEASE_FEATURES.web` / `.android`). Production builds use exactly those values: localStorage, restored backups and URLs (the old `?dev` switch) cannot change them. In `npm run dev` only, the 🛠 dev panel stores local overrides in `tp_features`. Flags are build-time product switches, **not** payment or entitlement security — see Future Scope for what a paid unlock would require.
+
+Android handles system bars and display cutouts at the native WebView boundary,
+including full-screen Settings. Device QA must check status-bar clearance,
+rotation, keyboard resizing and gesture/three-button navigation.
 
 **Two-tier gating:**
 - `paidFeatures` — master gate for premium features (default: `true`)
@@ -208,10 +289,11 @@ Stored in `tp_features` localStorage key. On localhost, use the 🛠 dev panel i
 | `paidFeatures` | `true` | system | Master gate — enables all premium features. |
 | `tripRefinement` | `true` | paid | Keyless Google handoff, validated previews and four named custom versions; also requires `paidFeatures=true`. |
 | `pdfExport` | `true` | paid | Export Plan itineraries as PDF. Hidden unless `paidFeatures=true`. |
+| `cinematic` | Web: `true`; Android: `false` | free | Animated itinerary journey. Disabled in the Android app, including its launch control; remains available on the web, including mobile browsers. |
 | `searchableHomeCountry` | `false` | free | Searchable dropdown with all 197 countries for home country selection |
 | `multiCountryPlanning` | `true` | free | Multi-country planning on `#plan`: the destination picker becomes multi-select (up to `MAX_TRIP_UNITS` = 4) with a "Plan trip →" tray. Every wizard surface **molds itself from the selection** — Basics shows a route timeline (per-stop *recommended* days with the longest stop badged **Anchor**) and vibe pills unioned from every chosen country; **Which places?** presents a consolidated **header card** (a **dropdown country switcher** with a place-count badge — one stop at a time, scaling to any count / long names — trip-wide stats *days · places · countries · budget*, and a **"Who's going"** basis dropdown) over rich per-stop *decision cards* (design "D3": name + "known for" brief + focus-lit experience chips, and a ≈nights · ☀best window · ⚠avoid-window rail, plus a "Top for X" signal, and an **ⓘ** opening a responsive **city detail** — bottom-sheet on mobile / centered modal on desktop — with the full brief, all experience tags and the stay/season windows) in a two-up grid; a single per-country **Filters** control (experiences, popover/bottom-sheet) plus an inline **Sort** dropdown sit above them. Experiences are **per-country** — Basics seeds the trip vibe and each stop inherits it until diverged in Filters; the header stats span the whole route.; the header names the first stops and reveals the full route from a **+N** pill. Enabled by default. The **Your trip** review composes and renders **every** stop as a segmented **"Route Canvas"**: a cross-route jump nav over per-country segments (each with its full rich day-by-day itinerary, an **Adjust drawer** (Shape · Details) for that stop, a cumulative day range, and a collapsible body — the **anchor** stop opens by default while the rest fold into a scannable overview). A single trip-level **levers bar** sits above the stops so each stop header stays clean: a **Route order** control (reorder stops by **drag-and-drop** or keyboard, promote any stop to **anchor**, or one-tap **✨ Auto-arrange** into a sensible nearest-neighbour route from the anchor) and the **jump-to-city** dropdown inline on the same row (the route label already lives in the header; total trip length is a header stat you retune per stop, not a whole-trip lever). Transitions between countries render as **honest border-hop rows** that expand to an informational mode picker (a distance-derived indicative flight time, rail/road marked "varies" since we don't fake per-pair transit data, and a note that hops cost no itinerary days). The cross-route **jump-to-city** menu groups cities by country and, on a dense route, jumping into a collapsed country expands it first so it always lands. The trip-level **"Insights"** rail carries a **Trip readiness** checklist (**scope-aware**: international shows a border-crossing count + honest visa reminder; domestic shows "no visa or border checks" + a "legs between stops" reminder), an **honest budget ledger** (per-country ×nights line items, an italic inter-country/inter-city legs estimate, and a "flights extra" subtotal caveat) with a who's-going switch, per-country seasonality and watch-outs, and a **Notes** scratchpad. |
 
-**Payment flow (future):** A payment page will set `paidFeatures=true` in localStorage upon successful purchase, unlocking all premium features for the user.
+**Payments (not implemented):** core planning stays free. A future paid unlock must use Google Play Billing with server-side purchase verification; a localStorage or client-only flag would be trivially bypassed.
 
 ---
 
@@ -223,7 +305,7 @@ Stored in `tp_features` localStorage key. On localhost, use the 🛠 dev panel i
 
 ## Tech Stack
 
-Vite 5 + React 18 + TypeScript + Tailwind CSS + MapLibre GL JS. Zero runtime dependencies beyond React + MapLibre, no backend, and no routing or state libraries. The codebase is split into a platform-agnostic `src/core/` layer (types, storage ports/adapters, feature flags, pure trip/data utilities), web-only `src/hooks/` layer for React state/hooks, and `src/data/` / `src/utils/` for app-specific loaders and browser helpers. Async UI loaders use stale-request guards before committing fetched data so fast panel/view switches cannot overwrite the current selection. Offline itinerary content lives in `data/rules/` as 199 JSON files (198 country rule chunks + `index.json`) that lazy-load on demand, while Vitest + `@testing-library/react` cover the app with unit tests for hooks/utils and P0 integration tests for key component flows (view rendering, filtering, trip planning and saved-trip management).
+Vite 7 + Vitest 4 + React 18 + TypeScript + Tailwind CSS + MapLibre GL 6. No backend or routing/state libraries; PDF and Capacitor integrations load through dedicated boundaries. The codebase is split into a platform-agnostic `src/core/` layer (types, storage ports/adapters, feature flags, pure trip/data utilities), web-only `src/hooks/` layer for React state/hooks, and `src/data/` / `src/utils/` for app-specific loaders and browser helpers. Async UI loaders use stale-request guards before committing fetched data so fast panel/view switches cannot overwrite the current selection. Offline itinerary content lives in `data/rules/` as 199 JSON files (198 country rule chunks + `index.json`) that lazy-load on demand, while Vitest + `@testing-library/react` cover the app with unit tests for hooks/utils and P0 integration tests for key component flows (view rendering, filtering, trip planning and saved-trip management).
 
 ### Testing & Coverage
 
@@ -240,7 +322,7 @@ Coverage thresholds are enforced in `vite.config.ts`:
 - `src/core/data/**` — 60% across the board
 - `src/hooks/**` — 60% statements/functions, 55% branches
 - `src/utils/**` — 60% statements/functions, 50% branches
-- Global floors: 92% statements/lines, 87% branches, 88% functions
+- Global floors: 93% statements, 95% lines, 87% branches, 92% functions
 - `src/components/**` — 80% statements/lines/branches, 75% functions
 
 Current testing status:
@@ -290,9 +372,15 @@ npm run check:coverage # flag untested changed files
 npm run build          # static output → dist/
 npm run preview        # preview the build
 npm run validate       # full check: tsc + tests + knip + build
+npm run android:debug  # Android debug APK (needs Android SDK 36 + JDK 21)
+npm run android:bundle # Android release AAB (unsigned unless upload signing is configured)
 ```
 
 Deploy `dist/` to Netlify, Vercel, or GitHub Pages (free tier — no server needed).
+This repository checks web validation and unsigned Android builds on pull requests;
+include an entry under `CHANGELOG.md`'s Unreleased section. Merging to `main`
+triggers the existing GitHub Pages deployment of `dist/`. Android signing,
+device testing and Play submission are separate from that web deployment.
 
 ---
 

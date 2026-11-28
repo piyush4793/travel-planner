@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
 import { useBackDismiss } from "@/hooks/useBackDismiss";
+import { useEscapeDismiss } from "@/hooks/useEscapeDismiss";
 import PlanMenu from "../ui/PlanMenu";
 import { SheetGrip, SheetCloseButton } from "../ui/sheetChrome";
 import ExperiencePicker from "./ExperiencePicker";
@@ -199,12 +200,7 @@ function FilterSheet({
   const btnRef = useRef<HTMLButtonElement>(null);
   const close = useBackDismiss(open, () => { setOpen(false); btnRef.current?.focus(); });
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, close]);
+  useEscapeDismiss(open, close);
 
   return (
     <>

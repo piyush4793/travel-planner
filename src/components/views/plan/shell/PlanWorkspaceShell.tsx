@@ -52,7 +52,7 @@ function RailHeader({ title, side, onCollapse }: { title: string; side: "left" |
         type="button"
         onClick={onCollapse}
         aria-label={`Collapse ${title} panel`}
-        className="focus-ring-emerald ml-auto flex h-7 w-7 items-center justify-center rounded-full border border-line bg-surface-1 text-sm font-bold text-ink-2 transition-colors hover:bg-surface-2"
+        className="focus-ring-emerald ml-auto flex min-h-[32px] min-w-[32px] items-center justify-center rounded-full border border-line bg-surface-1 text-sm font-bold text-ink-2 transition-colors hover:bg-surface-2"
       >
         <span aria-hidden="true">{chevron}</span>
       </button>
@@ -174,7 +174,7 @@ function PlanWorkspaceShellInner({ center, shape, context, nav, actions }: Props
               onClick={() => setSheet(ACTIONS_KEY)}
               aria-haspopup="dialog"
               aria-expanded={actionsOpen}
-              aria-label="Tools — PDF export, Ask AI, cinematic"
+              aria-label="Tools"
               className="focus-ring-emerald flex min-w-0 flex-1 items-center justify-center gap-1.5 truncate px-2 text-xs font-bold text-ink-1 transition-colors first:rounded-l-full last:rounded-r-full hover:bg-surface-2"
             >
               Tools

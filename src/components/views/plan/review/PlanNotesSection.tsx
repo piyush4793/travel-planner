@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import ModalShell from "@/components/shared/ModalShell";
 
 type Props = {
   notes: string;
@@ -18,6 +18,7 @@ function PlanNotesSectionInner({ notes, onSave }: Props) {
   const [value, setValue] = useState(notes);
   const [saved, setSaved] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const expandRef = useRef<HTMLButtonElement>(null);
   const savedTimer = useRef<number | null>(null);
   const debounce = useRef<number | null>(null);
 
@@ -60,6 +61,7 @@ function PlanNotesSectionInner({ notes, onSave }: Props) {
       <div className="mb-1.5 flex items-center justify-between">
         <span className="text-[11px] text-ink-4">Auto-saved as you type</span>
         <button
+          ref={expandRef}
           type="button"
           onClick={() => setExpanded(true)}
           className="focus-ring-emerald flex min-h-[32px] items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-semibold text-brand-700 transition-colors hover:bg-brand-50"
@@ -77,6 +79,7 @@ function PlanNotesSectionInner({ notes, onSave }: Props) {
         rows={6}
         maxLength={MAX}
         placeholder="Jot down ideas, reminders, must-dos…"
+        aria-label="Trip notes"
         value={value}
         onChange={(e) => handleChange(e.target.value)}
         onBlur={handleBlur}
@@ -86,46 +89,42 @@ function PlanNotesSectionInner({ notes, onSave }: Props) {
         <span className="text-[11px] text-ink-4">{value.length.toLocaleString()} / 4,000</span>
       </div>
 
-      {expanded && createPortal(
-        <div
-          className="fixed inset-0 z-[100000] flex items-end justify-center bg-ink-1/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-          onClick={() => setExpanded(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Expanded notes"
-          onKeyDown={(e) => { if (e.key === "Escape") setExpanded(false); }}
-        >
-          <div className="flex h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-line bg-surface-1 shadow-2xl sm:h-[80vh] sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-line bg-surface-2 px-5 py-3">
-              <h3 className="text-[11px] font-bold uppercase tracking-[0.16em] text-brand-800">Notes · private to you</h3>
-              <button
-                type="button"
-                onClick={() => setExpanded(false)}
-                className="focus-ring-emerald flex min-h-[32px] min-w-[32px] items-center justify-center rounded text-xl leading-none text-ink-4 hover:text-ink-1"
-                aria-label="Close"
-              >
-                ×
-              </button>
-            </div>
-            <div className="flex flex-1 flex-col p-5">
-              <textarea
-                className={`${textareaClass} flex-1 px-4 py-3 text-sm`}
-                maxLength={MAX}
-                placeholder="Jot down ideas, reminders, must-dos…"
-                value={value}
-                onChange={(e) => handleChange(e.target.value)}
-                onBlur={handleBlur}
-                autoFocus
-              />
-            </div>
-            <div className="flex items-center justify-between border-t border-line bg-surface-2 px-5 py-3">
-              {savedFlash}
-              <span className="text-[11px] text-ink-4">{value.length.toLocaleString()} / 4,000</span>
-            </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+      <ModalShell
+        open={expanded}
+        onClose={() => setExpanded(false)}
+        label="Expanded notes"
+        returnFocusRef={expandRef}
+        backdropClassName="bg-ink-1/60 backdrop-blur-sm sm:p-4"
+        className="flex h-[90vh] w-full max-w-2xl flex-col self-end overflow-hidden rounded-t-2xl border border-line bg-surface-1 shadow-2xl sm:h-[80vh] sm:self-auto sm:rounded-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-line bg-surface-2 px-5 py-3">
+          <h3 className="text-[11px] font-bold uppercase tracking-[0.16em] text-brand-800">Notes · private to you</h3>
+          <button
+            type="button"
+            onClick={() => setExpanded(false)}
+            className="focus-ring-emerald flex min-h-[32px] min-w-[32px] items-center justify-center rounded text-xl leading-none text-ink-4 hover:text-ink-1"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+        <div className="flex flex-1 flex-col p-5">
+          <textarea
+            className={`${textareaClass} flex-1 px-4 py-3 text-sm`}
+            maxLength={MAX}
+            placeholder="Jot down ideas, reminders, must-dos…"
+            aria-label="Trip notes"
+            value={value}
+            onChange={(e) => handleChange(e.target.value)}
+            onBlur={handleBlur}
+            autoFocus
+          />
+        </div>
+        <div className="flex items-center justify-between border-t border-line bg-surface-2 px-5 py-3">
+          {savedFlash}
+          <span className="text-[11px] text-ink-4">{value.length.toLocaleString()} / 4,000</span>
+        </div>
+      </ModalShell>
     </div>
   );
 }

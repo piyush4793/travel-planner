@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ItineraryCinematic from "@/components/country/ItineraryCinematic.tsx";
 import { cleanJumpOptions, buildSingleCountryRoute } from "@/components/country/cinematic/engine.ts";
 import type { TripPlan } from "@/core/utils/tripPlans.ts";
 import type { Country } from "@/core/types.ts";
+import type * as maplibregl from "maplibre-gl";
 
 vi.mock("maplibre-gl", () => ({
   default: { Map: vi.fn(), Marker: vi.fn() },
@@ -139,6 +140,51 @@ describe("ItineraryCinematic controls", () => {
     expect(screen.getAllByLabelText("Skip to next stop")).toHaveLength(1);
     expect(screen.getAllByLabelText("Back to previous stop")).toHaveLength(1);
     expect(screen.getAllByLabelText(/Playback speed/)).toHaveLength(1);
+  });
+});
+
+describe("ItineraryCinematic on-demand map", () => {
+  afterEach(() => cleanup());
+
+  function fakeMap() {
+    const control = () => ({ disable: vi.fn(), enable: vi.fn() });
+    const base: Record<string, unknown> = {
+      dragPan: control(), scrollZoom: control(), doubleClickZoom: control(), touchZoomRotate: control(), keyboard: control(),
+      getCenter: () => ({ lng: 0, lat: 0 }), getZoom: () => 2, getBearing: () => 0, getPitch: () => 0,
+      isStyleLoaded: () => false, once: vi.fn(), on: vi.fn(), off: vi.fn(),
+    };
+    const map = new Proxy(base, { get: (t, k: string) => (k in t ? t[k] : (t[k] = vi.fn())) }) as unknown as maplibregl.Map;
+    return { map, dragPanDisable: (base.dragPan as { disable: ReturnType<typeof vi.fn> }).disable };
+  }
+
+  it("waits for the map to finish loading before taking over the camera", async () => {
+    const { map, dragPanDisable } = fakeMap();
+    const ref = { current: map };
+    const route = buildSingleCountryRoute(plan, country, null, "India");
+    const view = render(<ItineraryCinematic route={route} mainMapRef={ref} mapReady={false} onClose={vi.fn()} />);
+    await act(async () => { await vi.dynamicImportSettled(); });
+
+    expect(screen.getAllByText(/Loading (the )?map…/).length).toBeGreaterThan(0);
+    expect(dragPanDisable).not.toHaveBeenCalled();
+
+    view.rerender(<ItineraryCinematic route={route} mainMapRef={ref} mapReady onClose={vi.fn()} />);
+    expect(dragPanDisable).toHaveBeenCalledOnce();
+    view.unmount();
+  });
+
+  it("explains an unavailable map runtime without taking over the camera", async () => {
+    vi.doMock("maplibre-gl", () => { throw new Error("Runtime unavailable"); });
+    const { map, dragPanDisable } = fakeMap();
+    const route = buildSingleCountryRoute(plan, country, null, "India");
+    const view = render(<ItineraryCinematic route={route} mainMapRef={{ current: map }} onClose={vi.fn()} />);
+    try {
+      await act(async () => { await vi.dynamicImportSettled(); });
+      expect(screen.getByRole("status")).toHaveTextContent("Journey unavailable. Close and try again.");
+      expect(dragPanDisable).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      vi.doUnmock("maplibre-gl");
+    }
   });
 });
 

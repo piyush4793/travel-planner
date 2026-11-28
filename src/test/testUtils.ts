@@ -1,6 +1,8 @@
 import userEvent from "@testing-library/user-event";
 
-export function setHashRoute(view: "trips") {
+import type { AppView } from "@/hooks/useHashView";
+
+export function setHashRoute(view: AppView) {
   window.history.pushState(null, "", `#${view}`);
 }
 

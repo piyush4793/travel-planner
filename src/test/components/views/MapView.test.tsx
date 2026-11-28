@@ -60,12 +60,13 @@ const h = vi.hoisted(() => {
     }
   }
 
-  return { maps, markers, state, FakeMap, FakeMarker };
+  return { maps, markers, state, FakeMap, FakeMarker, setWorkerUrl: vi.fn() };
 });
 
 const { maps, markers } = h;
 
 vi.mock("maplibre-gl", () => ({
+  setWorkerUrl: h.setWorkerUrl,
   default: {
     Map: h.FakeMap,
     Marker: h.FakeMarker,
@@ -114,6 +115,41 @@ describe("MapView", () => {
     expect(maps[0].opts).toMatchObject({ center: [20, 20], zoom: 1.8 });
     expect(maps[0].addControl).toHaveBeenCalled();
     expect(onMapReady).toHaveBeenCalledWith(maps[0]);
+  });
+
+  it("points MapLibre at the bundled worker asset before creating the map", () => {
+    render(<MapView countries={two} />);
+
+    expect(h.setWorkerUrl).toHaveBeenCalledWith(expect.stringContaining("maplibre-gl-worker"));
+  });
+
+  it("ignores individual source failures but keeps a fatal load failure settled", () => {
+    h.state.styleLoaded = false;
+    const onMapReady = vi.fn();
+    const onMapError = vi.fn();
+    render(<MapView countries={[]} onMapReady={onMapReady} onMapError={onMapError} />);
+    const error = maps[0].on.mock.calls.find(([type]: [string]) => type === "error")[1];
+    error({ sourceId: "tiles" });
+    expect(onMapError).not.toHaveBeenCalled();
+    error({ error: new Error("Style unavailable") });
+    maps[0].fireLoad();
+    expect(onMapError).toHaveBeenCalledOnce();
+    expect(onMapReady).not.toHaveBeenCalled();
+  });
+
+  it("bounds map loading and clears its timer when unmounted", () => {
+    vi.useFakeTimers();
+    try {
+      h.state.styleLoaded = false;
+      const onMapError = vi.fn();
+      const view = render(<MapView countries={[]} onMapError={onMapError} />);
+      vi.advanceTimersByTime(15000);
+      expect(onMapError).toHaveBeenCalledOnce();
+      view.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("renders one keyboard-focusable marker per country at its coordinates", () => {
@@ -192,21 +228,44 @@ describe("MapView", () => {
     expect(live[0].element.getAttribute("aria-label")).toBe("Italy");
   });
 
-  it("defers marker build until 'load' and purges leftover cinematic sources when the style isn't ready", () => {
+  it("defers markers and readiness until the style loads, without touching map layers", () => {
     h.state.styleLoaded = false;
-    h.state.existingSources = ["cinematic-route-done", "cinematic-route-current"];
+    const onMapReady = vi.fn();
 
-    render(<MapView countries={two} />);
-    // Style not loaded yet → no markers, work deferred to the load event.
+    render(<MapView countries={two} onMapReady={onMapReady} />);
+    // Style not loaded yet → no markers and not reported ready.
     expect(markers).toHaveLength(0);
+    expect(onMapReady).not.toHaveBeenCalled();
 
     const map = maps[0];
     map.fireLoad();
 
-    // On load: leftover cinematic layers/sources are torn down and markers appear.
-    expect(map.removeLayer).toHaveBeenCalledWith("cinematic-route-done");
-    expect(map.removeSource).toHaveBeenCalledWith("cinematic-route-current");
-    expect(map.setData).toHaveBeenCalled();
+    expect(onMapReady).toHaveBeenCalledWith(map);
     expect(markers).toHaveLength(2);
+    // A fresh map has no cinematic layers; nothing is removed underneath a running cinematic.
+    expect(map.removeLayer).not.toHaveBeenCalled();
+    expect(map.removeSource).not.toHaveBeenCalled();
+  });
+
+  it("reports a map that cannot start or whose style fails before loading", () => {
+    const onMapError = vi.fn();
+    h.state.styleLoaded = false;
+    render(<MapView countries={two} onMapError={onMapError} />);
+    const map = maps[0];
+    const errorHandler = map.on.mock.calls.find(([ev]: [string]) => ev === "error")![1];
+    errorHandler();
+    expect(onMapError).toHaveBeenCalledOnce();
+    map.fireLoad();
+    errorHandler();
+    expect(onMapError).toHaveBeenCalledOnce();
+  });
+
+  it("reports failure instead of crashing when MapLibre cannot create a WebGL2 context", () => {
+    const onMapError = vi.fn();
+    const onMapReady = vi.fn();
+    h.setWorkerUrl.mockImplementationOnce(() => { throw new Error("GPUInitializationError"); });
+    expect(() => render(<MapView countries={two} onMapError={onMapError} onMapReady={onMapReady} />)).not.toThrow();
+    expect(onMapError).toHaveBeenCalledOnce();
+    expect(onMapReady).not.toHaveBeenCalled();
   });
 });

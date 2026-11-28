@@ -5,6 +5,8 @@ import type { PdfRouteStop } from "../utils/pdfModel";
 import { isEnabled } from "../core/featureFlags";
 import { appUrl } from "../core/utils/appUrl";
 import { buildShareText } from "../components/country/panel/shareText";
+import { isNativeApp } from "../core/platform/runtime";
+import { shareNativeFile, shareNativeText } from "../core/platform/nativeShare";
 
 export type ShareStatus = "idle" | "working" | "copied";
 
@@ -21,6 +23,7 @@ const isAbort = (err: unknown): boolean =>
 
 /** True when the platform can share files through the native share sheet (mostly mobile). */
 function supportsFileShare(): boolean {
+  if (isNativeApp()) return true;
   return (
     typeof navigator !== "undefined" &&
     typeof navigator.share === "function" &&
@@ -99,8 +102,10 @@ export function useItineraryShare(
     document.body.appendChild(textarea);
     textarea.select();
     try {
-      document.execCommand("copy");
-      flagCopied();
+      if (document.execCommand("copy")) flagCopied();
+      else window.alert("Could not copy. Please try sharing again.");
+    } catch {
+      window.alert("Could not copy. Please try sharing again.");
     } finally {
       document.body.removeChild(textarea);
     }
@@ -119,6 +124,11 @@ export function useItineraryShare(
         const { itineraryPdfName } = await import("../utils/pdfDocument");
         const blob = await blobPromise;
         if (blob) {
+          if (isNativeApp()) {
+            await shareNativeFile(blob, itineraryPdfName(country), { title, text });
+            setStatus("idle");
+            return;
+          }
           const file = new File([blob], itineraryPdfName(country), { type: "application/pdf" });
           if (navigator.canShare({ files: [file] })) {
             await navigator.share({ files: [file], title, text });
@@ -135,6 +145,14 @@ export function useItineraryShare(
     }
 
     // 2. Native text share (mobile without file support).
+    if (isNativeApp()) {
+      try {
+        await shareNativeText({ title, text, url });
+      } catch (err) {
+        if (!isAbort(err)) window.alert("Could not share. Please try again.");
+      }
+      return;
+    }
     if (typeof navigator.share === "function") {
       try {
         await navigator.share({ title, text, url });

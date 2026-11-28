@@ -1,6 +1,6 @@
 {
   "ignoreBinaries": ["husky"],
-  "ignore": ["src/core/index.ts", "public/sw.js"],
-  "ignoreDependencies": ["@vitest/coverage-v8"],
+  "ignore": ["src/core/index.ts", "public/sw.js", "android/**", "dist-native/**"],
+  "ignoreDependencies": ["@vitest/coverage-v8", "@capacitor/android", "@capacitor/core"],
   "ignoreExportsUsedInFile": true
 }

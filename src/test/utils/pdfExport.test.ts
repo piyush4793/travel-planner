@@ -1,19 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
 import type { TripPlan } from "@/core/utils/tripPlans.ts";
 import type { Country } from "@/core/types.ts";
+import { buildItineraryHtml, exportItineraryAsPdf } from "@/utils/pdfExport.ts";
 
 // We can't test actual window.print() in jsdom, but we can test the
 // module exports and that the function doesn't throw with valid input.
 
 describe("pdfExport — P1", () => {
-  it("exports the exportItineraryAsPdf function", async () => {
-    const mod = await import("@/utils/pdfExport.ts");
-    expect(typeof mod.exportItineraryAsPdf).toBe("function");
-  });
-
   it("does not throw with valid plan and country", async () => {
-    const { exportItineraryAsPdf } = await import("@/utils/pdfExport.ts");
-
     const plan: TripPlan = {
       duration: "7 days",
       costPerPerson: "₹1.2L",
@@ -38,8 +32,6 @@ describe("pdfExport — P1", () => {
   });
 
   it("handles plan with warnings and hotels", async () => {
-    const { exportItineraryAsPdf } = await import("@/utils/pdfExport.ts");
-
     const plan: TripPlan = {
       duration: "3 days",
       costPerPerson: "₹50K",
@@ -66,9 +58,7 @@ describe("pdfExport — P1", () => {
     expect(() => exportItineraryAsPdf(plan, country, "India")).not.toThrow();
   });
 
-  it("mobile path opens a tab with a Save-as-PDF button and auto-print script", async () => {
-    const { exportItineraryAsPdf } = await import("@/utils/pdfExport.ts");
-
+  it("mobile print controls work without inline scripts or event attributes", async () => {
     const originalUA = navigator.userAgent;
     Object.defineProperty(navigator, "userAgent", {
       value: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)",
@@ -76,12 +66,20 @@ describe("pdfExport — P1", () => {
     });
 
     let written = "";
+    const click = vi.fn();
+    const print = vi.fn();
+    const schedule = vi.fn();
     const fakeWin = {
       document: {
         open: () => {},
         write: (html: string) => { written += html; },
         close: () => {},
+        querySelector: () => ({ addEventListener: click }),
+        readyState: "complete",
       },
+      print,
+      setTimeout: schedule,
+      addEventListener: vi.fn(),
     } as unknown as Window;
     const openSpy = vi.spyOn(window, "open").mockReturnValue(fakeWin);
 
@@ -104,14 +102,17 @@ describe("pdfExport — P1", () => {
 
     expect(openSpy).toHaveBeenCalledWith("", "_blank");
     expect(written).toContain("Save as PDF");
-    expect(written).toContain("window.print()");
+    expect(written).not.toContain("<script>");
+    expect(written).not.toContain("onclick=");
+    click.mock.calls[0][1]();
+    schedule.mock.calls[0][0]();
+    expect(print).toHaveBeenCalledTimes(2);
 
     openSpy.mockRestore();
     Object.defineProperty(navigator, "userAgent", { value: originalUA, configurable: true });
   });
 
   it("mobile multi-stop path renders a route title and per-stop section headers", async () => {
-    const { exportItineraryAsPdf } = await import("@/utils/pdfExport.ts");
 
     const originalUA = navigator.userAgent;
     Object.defineProperty(navigator, "userAgent", {
@@ -125,7 +126,10 @@ describe("pdfExport — P1", () => {
         open: () => {},
         write: (html: string) => { written += html; },
         close: () => {},
+        querySelector: () => null,
+        readyState: "loading",
       },
+      addEventListener: vi.fn(),
     } as unknown as Window;
     const openSpy = vi.spyOn(window, "open").mockReturnValue(fakeWin);
 
@@ -174,7 +178,6 @@ describe("pdfExport — P1", () => {
   });
 
   it("desktop path does not inject the interactive Save-as-PDF button", async () => {
-    const { exportItineraryAsPdf } = await import("@/utils/pdfExport.ts");
 
     const originalUA = navigator.userAgent;
     Object.defineProperty(navigator, "userAgent", {
@@ -214,7 +217,6 @@ describe("buildItineraryHtml — shared Export/Share template", () => {
   };
 
   it("renders a single-destination document with the country title and day labels", async () => {
-    const { buildItineraryHtml } = await import("@/utils/pdfExport.ts");
     const plan: TripPlan = {
       duration: "2 days",
       costPerPerson: "₹1L",
@@ -234,7 +236,6 @@ describe("buildItineraryHtml — shared Export/Share template", () => {
   });
 
   it("renders per-stop section headers for a multi-stop route", async () => {
-    const { buildItineraryHtml } = await import("@/utils/pdfExport.ts");
     const plan: TripPlan = {
       duration: "3 days",
       costPerPerson: "₹1.5L",
@@ -257,7 +258,6 @@ describe("buildItineraryHtml — shared Export/Share template", () => {
   });
 
   it("renders a Food & diet card for a single destination that carries diet data", async () => {
-    const { buildItineraryHtml } = await import("@/utils/pdfExport.ts");
     const withDiet: Country = {
       ...country,
       diet: { vegetarian: "Veg thalis everywhere", vegan: "Ask for no ghee", phrases: ["Bina dahi"] },
@@ -276,7 +276,6 @@ describe("buildItineraryHtml — shared Export/Share template", () => {
   });
 
   it("renders per-stop Food & diet cards for a multi-stop route", async () => {
-    const { buildItineraryHtml } = await import("@/utils/pdfExport.ts");
     const plan: TripPlan = {
       duration: "2 days",
       costPerPerson: "₹1.5L",
@@ -298,7 +297,6 @@ describe("buildItineraryHtml — shared Export/Share template", () => {
   });
 
   it("renders the complete static feasibility pattern for an enriched day", async () => {
-    const { buildItineraryHtml } = await import("@/utils/pdfExport.ts");
     const plan: TripPlan = {
       duration: "1 day",
       costPerPerson: "₹1L",
@@ -335,5 +333,19 @@ describe("buildItineraryHtml — shared Export/Share template", () => {
     expect(html).toContain("Budget");
     expect(html).toContain("Premium");
     expect(html).toContain("The Thief (₹40–70k)");
+  });
+
+  it("never interpolates an unknown activity priority into the print HTML", async () => {
+    const hostile = 'x"><img src=x onerror=alert(1)>' as unknown as "must-see";
+    const plan: TripPlan = {
+      duration: "1 day", costPerPerson: "₹1L", note: "note",
+      days: [{ label: "Day 1 — Oslo", activities: ["Walk"], details: [{ name: "Walk", priority: hostile }] }],
+    };
+
+    const html = buildItineraryHtml(plan, country, "India");
+
+    expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain("onerror");
+    expect(html).toContain("<strong>Walk</strong>");
   });
 });

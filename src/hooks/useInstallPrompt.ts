@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { appUrl } from "../core/utils/appUrl";
+import { isNativeApp } from "../core/platform/runtime";
 
 /**
  * Hook to capture the browser's `beforeinstallprompt` event and expose
@@ -28,10 +29,12 @@ type NavigatorWithRelatedApps = Navigator & {
 
 export function useInstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+  // The Android app is already installed; it never offers a PWA install.
+  const [isInstalled, setIsInstalled] = useState(isNativeApp);
   const [installedInBrowser, setInstalledInBrowser] = useState(false);
 
   useEffect(() => {
+    if (isNativeApp()) return;
     // Check if already installed as standalone PWA
     if (window.matchMedia("(display-mode: standalone)").matches) {
       setIsInstalled(true);

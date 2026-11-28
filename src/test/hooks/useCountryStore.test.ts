@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { LS_KEYS } from "@/core/lsKeys.ts";
 
@@ -25,6 +25,102 @@ async function renderCountryStore() {
 describe("useCountryStore — recents (implicit My List)", () => {
   beforeEach(() => {
     localStorage.clear();
+    loadConsolidatedCountryMock.mockReset().mockResolvedValue(null);
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("cleans malformed, empty and duplicate persisted recents without losing valid destinations", async () => {
+    localStorage.setItem(LS_KEYS.MY_LIST, JSON.stringify(["Brazil", null, 42, "", "Brazil", "Japan"]));
+    const { result } = await renderCountryStore();
+
+    expect(result.current.recents).toEqual(["Brazil", "Japan"]);
+    expect(result.current.myListNames).toEqual(["Brazil", "Japan"]);
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.MY_LIST)!)).toEqual(["Brazil", "Japan"]);
+  });
+
+  it("upgrades an unedited catalog stub without rewriting its persisted content", async () => {
+    const stub: Country = {
+      name: "Brazil", lat: -14, lng: -51, region: "Americas",
+      budget: "", experiences: [], bestMonths: [], cities: [],
+    };
+    localStorage.setItem(LS_KEYS.CUSTOMS, JSON.stringify([stub]));
+    localStorage.setItem(LS_KEYS.MY_LIST, JSON.stringify(["Brazil"]));
+    loadConsolidatedCountryMock.mockImplementation(async (name: string) => name === "Brazil"
+      ? { ...stub, budget: "₹1L", experiences: ["Nature"], bestMonths: ["May"] }
+      : null);
+    const { result } = await renderCountryStore();
+
+    expect(result.current.myListCountries[0]?.experiences).toEqual(["Nature"]);
+    expect(result.current.allCountries.find((c) => c.name === "Brazil")?.budget).toBe("₹1L");
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.CUSTOMS)!)).toEqual([stub]);
+  });
+
+  it.each([
+    ["Canada", { experiences: ["My favourite walk"] }],
+    ["Spain", { budget: "My own estimate" }],
+    ["Germany", { bestMonths: ["June"] }],
+    ["Australia", { notes: "Private planning note" }],
+    ["Mexico", { cities: [{ name: "My chosen place", lat: 1, lng: 2 }] }],
+  ] as const)("preserves authored %s data while enriching recents", async (name, edits) => {
+    const custom = {
+      name, lat: 1, lng: 2, region: "Americas",
+      budget: "", experiences: [], bestMonths: [], cities: [], ...edits,
+    };
+    localStorage.setItem(LS_KEYS.CUSTOMS, JSON.stringify([custom]));
+    localStorage.setItem(LS_KEYS.MY_LIST, JSON.stringify([name]));
+    loadConsolidatedCountryMock.mockImplementation(async (requested: string) => requested === name
+      ? { name, lat: 1, lng: 2, region: "Americas", budget: "Rule estimate", experiences: ["Rule focus"] }
+      : null);
+    const { result } = await renderCountryStore();
+
+    expect(result.current.myListCountries[0]).toEqual(custom);
+    expect(result.current.allCountries.find((c) => c.name === name)).toEqual(custom);
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.CUSTOMS)!)).toEqual([custom]);
+  });
+
+  it("clears a note without deleting the country or other authored fields", async () => {
+    const custom: Country = {
+      name: "Thailand", lat: 15, lng: 100, region: "Asia",
+      budget: "Personal estimate", bestMonths: [], experiences: ["Food"], notes: "Old note",
+    };
+    localStorage.setItem(LS_KEYS.CUSTOMS, JSON.stringify([custom]));
+    const { result } = await renderCountryStore();
+
+    act(() => result.current.updateNotes("Thailand", "   "));
+
+    expect(result.current.allCountries.find((c) => c.name === "Thailand")).toEqual({
+      ...custom, notes: undefined,
+    });
+    expect(JSON.parse(localStorage.getItem(LS_KEYS.CUSTOMS)!)).toEqual([
+      { name: "Thailand", lat: 15, lng: 100, region: "Asia", budget: "Personal estimate", bestMonths: [], experiences: ["Food"] },
+    ]);
+  });
+
+  it("reuses enriched rules after remount and cancels queued idle work on teardown", async () => {
+    const callbacks: (() => void)[] = [];
+    const cancel = vi.fn();
+    vi.stubGlobal("requestIdleCallback", (callback: () => void) => callbacks.push(callback));
+    vi.stubGlobal("cancelIdleCallback", cancel);
+    loadConsolidatedCountryMock.mockImplementation(async (name: string) => name === "Italy"
+      ? { name, lat: 42, lng: 12, region: "Europe", budget: "₹2L", experiences: ["History"] }
+      : null);
+    const first = await renderCountryStore();
+    expect(loadConsolidatedCountryMock).not.toHaveBeenCalled();
+    await act(async () => callbacks[0]());
+    expect(first.result.current.allCountries.find((c) => c.name === "Italy")?.experiences).toEqual(["History"]);
+    first.unmount();
+    expect(cancel).toHaveBeenCalledWith(1);
+
+    loadConsolidatedCountryMock.mockClear();
+    const second = await renderCountryStore();
+    await act(async () => callbacks[1]());
+    expect(second.result.current.allCountries.find((c) => c.name === "Italy")?.budget).toBe("₹2L");
+    expect(loadConsolidatedCountryMock).not.toHaveBeenCalledWith("Italy");
+    second.unmount();
+    loadConsolidatedCountryMock.mockClear();
+    await act(async () => callbacks[1]());
+    expect(loadConsolidatedCountryMock).not.toHaveBeenCalled();
   });
 
   it("starts with an empty My List for a fresh user (recents ledger)", async () => {

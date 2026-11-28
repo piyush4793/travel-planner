@@ -3,6 +3,9 @@ import { createPortal } from "react-dom";
 import { TRANSPORT_EMOJI } from "@/core/utils/transport";
 import { getCountryFlag } from "@/utils/countryFlags";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
+import { useBackDismiss } from "@/hooks/useBackDismiss";
+import { useDeviceBack } from "@/hooks/useDeviceBack";
+import { useEscapeDismiss } from "@/hooks/useEscapeDismiss";
 import { SheetGrip } from "../ui/sheetChrome";
 import type { CityGroup } from "@/components/country/itinerary/ItineraryView";
 
@@ -92,6 +95,14 @@ export default function PlanCityJumpNav({ sections, onJump, embedded = false, fl
     };
   }, [open, isMobile, computePos]);
 
+  const dismiss = useCallback(() => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }, []);
+  const deviceBack = useDeviceBack();
+  useBackDismiss(open && deviceBack, dismiss);
+  useEscapeDismiss(open, dismiss);
+
   useEffect(() => {
     if (!open) return;
     // Move focus into the list on open so the selected (or first) option is the
@@ -106,18 +117,10 @@ export default function PlanCityJumpNav({ sections, onJump, embedded = false, fl
       if (popRef.current?.contains(t) || triggerRef.current?.contains(t)) return;
       setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
     document.addEventListener("pointerdown", onDown);
-    window.addEventListener("keydown", onKey);
     return () => {
       cancelAnimationFrame(raf);
       document.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("keydown", onKey);
     };
   }, [open]);
 

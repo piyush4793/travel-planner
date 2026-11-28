@@ -1,15 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import maplibregl from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+// MapLibre 6 resolves its worker next to its own module URL, which no longer
+// exists once bundled; ship the worker as a hashed asset and point MapLibre at it.
+import mapWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { Country } from "../../core/types";
 import HoverCard from "../map/HoverCard";
 import { buildMarkerElement, computeHoverPosition } from "../../utils/mapMarkers";
+
+/** Hidden-map lifecycle shared with the cinematic: created on demand, then ready or failed. */
+export type MapStatus = "idle" | "ready" | "failed";
 
 type Props = {
   countries: Country[];
   onSelect?: (c: Country) => void;
   highlightedNames?: string[];
+  /** Called with the map once its style has loaded (null when it unmounts). */
   onMapReady?: (map: maplibregl.Map | null) => void;
+  /** The map could not start (e.g. no WebGL2) or its style failed to load (e.g. offline). */
+  onMapError?: () => void;
 };
 
 // Carto Voyager — free, no API key, reliable CORS
@@ -27,6 +36,7 @@ export default function MapView({
   onSelect,
   highlightedNames = NO_HIGHLIGHTS,
   onMapReady,
+  onMapError,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -38,32 +48,53 @@ export default function MapView({
 
   useEffect(() => {
     if (!containerRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: MAP_STYLE,
-      center: [20, 20],
-      zoom: 1.8,
-    });
+    let map: maplibregl.Map;
+    try {
+      maplibregl.setWorkerUrl(mapWorkerUrl);
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style: MAP_STYLE,
+        center: [20, 20],
+        zoom: 1.8,
+      });
+    } catch {
+      // MapLibre 6 needs WebGL2; without it the constructor throws.
+      onMapError?.();
+      return;
+    }
     map.addControl(new maplibregl.NavigationControl(), "bottom-right");
     map.on("movestart", () => setHovered(null));
 
-    // Remove any cinematic GeoJSON sources left behind by a previous session
-    const purgeCinematicSources = () => {
-      const EMPTY = { type: "FeatureCollection" as const, features: [] };
-      ["cinematic-route-done", "cinematic-route-current"].forEach((id) => {
-        try {
-          if (map.getSource(id)) (map.getSource(id) as maplibregl.GeoJSONSource).setData(EMPTY);
-          if (map.getLayer(id)) map.removeLayer(id);
-          if (map.getSource(id)) map.removeSource(id);
-        } catch { /* already removed */ }
-      });
+    // Report readiness only once the style has loaded, so the cinematic never
+    // adds its layers to a map that is still fetching its style.
+    let loaded = false;
+    let failed = false;
+    const fail = () => {
+      if (loaded || failed) return;
+      failed = true;
+      clearTimeout(loadTimer);
+      onMapError?.();
     };
-    if (map.isStyleLoaded()) purgeCinematicSources();
-    else map.once("load", purgeCinematicSources);
-
+    const loadTimer = setTimeout(fail, 15000);
+    const ready = () => {
+      if (failed) return;
+      loaded = true;
+      clearTimeout(loadTimer);
+      onMapReady?.(map);
+    };
+    map.on("error", (event) => {
+      if (event && ("sourceId" in event || "tile" in event)) return;
+      fail();
+    });
     mapRef.current = map;
-    onMapReady?.(map);
-    return () => { map.remove(); mapRef.current = null; onMapReady?.(null); };
+    if (map.isStyleLoaded()) ready();
+    else map.once("load", ready);
+    return () => {
+      clearTimeout(loadTimer);
+      map.remove();
+      mapRef.current = null;
+      onMapReady?.(null);
+    };
   }, []);
 
   useEffect(() => {

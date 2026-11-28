@@ -1,9 +1,11 @@
-import { memo } from "react";
+import { memo, useRef, useState } from "react";
 import type { Country } from "@/core/types";
 import type { TripPlan } from "@/core/utils/tripPlans";
 import type { PdfRouteStop } from "@/utils/pdfModel";
 import { isEnabled } from "@/core/featureFlags";
 import { exportItineraryAsPdf } from "@/utils/pdfExport";
+import { isNativeApp } from "@/core/platform/runtime";
+import { shareNativeFile } from "@/core/platform/nativeShare";
 
 type Props = {
   /** Destination the share/PDF name after (the primary stop for a composed trip). */
@@ -32,7 +34,31 @@ type Props = {
  * nothing.
  */
 function ItineraryToolbarInner({ country, plan, homeCountry, routeStops, canCinematic, onCinematic, onRefineTrip }: Props) {
-  const showCinematic = !!canCinematic && !!onCinematic;
+  const [exporting, setExporting] = useState(false);
+  const exportLock = useRef(false);
+  // The web prints the itinerary HTML; the Android WebView has no print dialog,
+  // so the app renders the same PDF and hands it to the share sheet instead.
+  const exportPdf = async () => {
+    if (!isNativeApp()) {
+      exportItineraryAsPdf(plan, country, homeCountry, routeStops);
+      return;
+    }
+    if (exportLock.current) return;
+    exportLock.current = true;
+    setExporting(true);
+    try {
+      const { buildItineraryPdfBlob, itineraryPdfName } = await import("@/utils/pdfDocument");
+      await shareNativeFile(await buildItineraryPdfBlob(plan, country, homeCountry, routeStops), itineraryPdfName(country));
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        window.alert("Could not export the PDF. Please try again.");
+      }
+    } finally {
+      exportLock.current = false;
+      setExporting(false);
+    }
+  };
+  const showCinematic = isEnabled("cinematic") && !!canCinematic && !!onCinematic;
   const canExportPdf = isEnabled("pdfExport");
   if (!showCinematic && !canExportPdf && !onRefineTrip) return null;
 
@@ -50,12 +76,14 @@ function ItineraryToolbarInner({ country, plan, homeCountry, routeStops, canCine
       )}
       {canExportPdf && (
         <button
-          onClick={() => exportItineraryAsPdf(plan, country, homeCountry, routeStops)}
+          onClick={exportPdf}
+          disabled={exporting}
+          aria-busy={exporting}
           aria-label="Export this itinerary as a PDF"
           className="focus-ring-emerald flex flex-1 flex-col items-center gap-0.5 rounded-lg py-2 text-[10px] font-semibold text-ink-2 transition-colors hover:bg-surface-2"
         >
           <span aria-hidden="true" className="text-lg leading-none">📄</span>
-          PDF
+          {exporting ? "Preparing…" : "PDF"}
         </button>
       )}
       {onRefineTrip && (

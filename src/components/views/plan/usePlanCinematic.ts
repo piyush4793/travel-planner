@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CinematicRoute } from "../../country/cinematic/engine";
 import { useBackDismiss } from "../../../hooks/useBackDismiss";
+import { isEnabled } from "@/core/featureFlags";
 
 interface Options {
   /** Route-identity signature (e.g. "Norway → Denmark"). Changing it auto-closes the overlay. */
@@ -23,7 +24,9 @@ interface PlanCinematic {
  * first (it lands on top of the wizard's LIFO back-stack).
  */
 export function usePlanCinematic({ selectionSig, onCinematicChange }: Options): PlanCinematic {
-  const [cinematicRoute, setCinematicRoute] = useState<CinematicRoute | null>(null);
+  const enabled = isEnabled("cinematic");
+  const [activeRoute, setCinematicRoute] = useState<CinematicRoute | null>(null);
+  const cinematicRoute = enabled ? activeRoute : null;
 
   useEffect(() => {
     onCinematicChange?.(cinematicRoute !== null);
@@ -31,7 +34,7 @@ export function usePlanCinematic({ selectionSig, onCinematicChange }: Options): 
 
   useEffect(() => {
     setCinematicRoute(null);
-  }, [selectionSig]);
+  }, [selectionSig, enabled]);
 
   useEffect(() => () => onCinematicChange?.(false), [onCinematicChange]);
 
@@ -39,7 +42,9 @@ export function usePlanCinematic({ selectionSig, onCinematicChange }: Options): 
 
   return {
     cinematicRoute,
-    openCinematic: setCinematicRoute,
+    openCinematic: (route) => {
+      if (isEnabled("cinematic")) setCinematicRoute(route);
+    },
     closeCinematic: () => setCinematicRoute(null),
   };
 }

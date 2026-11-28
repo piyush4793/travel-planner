@@ -17,6 +17,8 @@ import SettingsNav, { type SettingsNavItem } from "./SettingsNav";
 import GeneralSettings from "./GeneralSettings";
 import { SectionCard, StatusBanner, FieldLabel } from "./SettingsUI";
 import StorageLocationCard from "./StorageLocationCard";
+import { isNativeApp } from "../../core/platform/runtime";
+import type { FileSaveOutcome } from "../../core/platform/fileExport";
 
 type SettingsSection = "general" | "backup";
 type Props = {
@@ -37,8 +39,27 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
   const [restorePreview, setRestorePreview] = useState<BackupPreview | null>(null);
   const restoreRef = useRef<HTMLInputElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  const exportLock = useRef(false);
+  const native = isNativeApp();
 
   if (!open) return null;
+
+  /** One export at a time; success copy depends on what actually happened. */
+  async function runExport(action: () => Promise<FileSaveOutcome>, what: string) {
+    if (exportLock.current) return;
+    exportLock.current = true;
+    setBackupStatus(null);
+    try {
+      const outcome = await action();
+      if (outcome === "saved") setBackupStatus({ ok: true, msg: `${what} saved!` });
+      else if (outcome === "downloaded") setBackupStatus({ ok: true, msg: `${what} downloaded!` });
+      else if (outcome === "shared") setBackupStatus({ ok: true, msg: `${what} shared. Make sure you saved it somewhere safe.` });
+    } catch {
+      setBackupStatus({ ok: false, msg: "Export failed. Please try again." });
+    } finally {
+      exportLock.current = false;
+    }
+  }
 
   async function handleRestoreFile(file: File) {
     setBackupStatus(null);
@@ -72,7 +93,10 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
           merged.push(c);
         }
       }
-      saveLS(LS_KEYS.CUSTOMS, merged);
+      if (!saveLS(LS_KEYS.CUSTOMS, merged)) {
+        setBackupStatus({ ok: false, msg: "Could not save the imported countries: storage is full or unavailable." });
+        return;
+      }
       setBackupStatus({ ok: true, msg: "Imported " + result.countries.length + " countries. Reload to see changes." });
     } else {
       setBackupStatus(result);
@@ -100,6 +124,7 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
     <ModalShell
       open={open}
       onClose={onClose}
+      preventClose={restorePreview?.ok === true}
       label="Settings"
       className="bg-surface-1 md:rounded-2xl shadow-2xl w-full max-w-none md:max-w-2xl md:mx-4 h-dvh md:h-[600px] md:max-h-[88vh] flex flex-col overflow-hidden"
       backdropClassName="bg-black/40 backdrop-blur-sm"
@@ -141,7 +166,7 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
         {section === "backup" && (
           <div className="space-y-4" role="tabpanel" id="settings-panel-backup" aria-labelledby="settings-tab-backup">
             <p className="text-[11px] text-ink-2 leading-relaxed px-0.5">
-              All your travel data lives in this browser. Export backups to keep it safe.
+              All your travel data lives {native ? "on this device" : "in this browser"}. Export backups to keep it safe.
             </p>
 
             {/* Status hero */}
@@ -150,7 +175,7 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
                 <span className="flex items-center justify-center w-10 h-10 rounded-xl bg-white/10 text-xl" aria-hidden="true">{"\u{1F4BE}"}</span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-brand-200/80">Last backup</span>
+                    <span className="text-[11px] text-brand-200/80">{native ? "Last private backup" : "Last backup"}</span>
                     <span className="text-[11px] font-semibold text-white">{getLastBackupLabel()}</span>
                   </div>
                   {backupFreq !== "never" && (
@@ -168,20 +193,20 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
             <SectionCard title="Export" icon={"\u{1F4E4}"} accent="bg-brand-100 text-brand-700" desc="Back up saved trips, custom versions and preferences. CSV/XLSX export only countries (human-editable).">
               <div className="space-y-2">
                 <button
-                  onClick={async () => { await exportFullBackup(); setBackupStatus({ ok: true, msg: "Full backup downloaded!" }); }}
+                  onClick={() => runExport(exportFullBackup, "Full backup")}
                   className="w-full px-3 py-2.5 min-h-[32px] bg-brand-700 hover:bg-brand-600 text-white text-[11px] font-semibold rounded-xl transition-colors focus-ring flex items-center justify-center gap-2"
                 >
                   {"\u{1F4E6}"} Full Backup (JSON)
                 </button>
                 <div className="flex gap-2">
                   <button
-                    onClick={async () => { if (countries?.length) { await exportCountriesCSV(countries); setBackupStatus({ ok: true, msg: "CSV exported!" }); } else { setBackupStatus({ ok: false, msg: "No countries to export" }); } }}
+                    onClick={() => countries?.length ? runExport(() => exportCountriesCSV(countries), "CSV") : setBackupStatus({ ok: false, msg: "No countries to export" })}
                     className="flex-1 px-3 py-2 min-h-[32px] bg-surface-track hover:bg-line text-ink-body text-[11px] font-semibold rounded-xl transition-colors focus-ring ring-1 ring-line"
                   >
                     {"\u{1F4C4}"} Countries CSV
                   </button>
                   <button
-                    onClick={async () => { if (countries?.length) { await exportCountriesXLSX(countries); setBackupStatus({ ok: true, msg: "XLSX exported!" }); } else { setBackupStatus({ ok: false, msg: "No countries to export" }); } }}
+                    onClick={() => countries?.length ? runExport(() => exportCountriesXLSX(countries), "XLSX") : setBackupStatus({ ok: false, msg: "No countries to export" })}
                     className="flex-1 px-3 py-2 min-h-[32px] bg-surface-track hover:bg-line text-ink-body text-[11px] font-semibold rounded-xl transition-colors focus-ring ring-1 ring-line"
                   >
                     {"\u{1F4CA}"} Countries XLSX
@@ -205,8 +230,8 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
                   {"\u{1F4C4}"} Import (CSV)
                 </button>
               </div>
-              <input ref={restoreRef} type="file" accept=".json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleRestoreFile(f); e.target.value = ""; }} />
-              <input ref={importRef} type="file" accept=".csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImportCSV(f); e.target.value = ""; }} />
+              <input ref={restoreRef} type="file" accept={native ? undefined : ".json"} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleRestoreFile(f); e.target.value = ""; }} />
+              <input ref={importRef} type="file" accept={native ? undefined : ".csv"} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImportCSV(f); e.target.value = ""; }} />
             </SectionCard>
 
             <SectionCard title="Auto-backup schedule" icon={"\u23F0"} accent="bg-brand-100 text-brand-700">
@@ -226,6 +251,7 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
                 <div className="flex items-center gap-2 pt-2.5">
                   <FieldLabel>Every</FieldLabel>
                   <select
+                    aria-label="Weekly backup day"
                     value={backupSched.weekday ?? 0}
                     onChange={(e) => handleSchedChange({ weekday: parseInt(e.target.value) })}
                     className="bg-surface-2 border border-line rounded-lg px-2 py-1.5 text-[11px] text-ink-body appearance-none cursor-pointer focus:outline-none focus:border-brand-500"
@@ -241,6 +267,7 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
                 <div className="flex items-center gap-2 pt-2.5">
                   <FieldLabel>Day of month</FieldLabel>
                   <select
+                    aria-label="Monthly backup day of month"
                     value={backupSched.monthDay ?? 1}
                     onChange={(e) => handleSchedChange({ monthDay: parseInt(e.target.value) })}
                     className="bg-surface-2 border border-line rounded-lg px-2 py-1.5 text-[11px] text-ink-body appearance-none cursor-pointer focus:outline-none focus:border-brand-500"
@@ -255,6 +282,7 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
               <p className="text-[9px] text-ink-4 mt-2.5">
                 {backupFreq === "never"
                   ? "Auto-backup disabled. Use the buttons above to back up manually."
+                  : native ? "Private backups run when the app is open and a backup is overdue."
                   : "A backup file will auto-download to your browser\u2019s download folder when overdue."}
               </p>
             </SectionCard>
@@ -266,39 +294,53 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
                 {"\u{1F4A1}"} Saved custom trip versions are included. Temporary Ask AI drafts are not.
                 Reload the page after restoring a backup.
               </p>
-              <p className="text-[10px] text-brand-700/80 leading-relaxed">
-                {"\u{1F4C2}"} Manual exports open a <span className="text-brand-800 font-medium">Save As</span> dialog so you can choose where to save.
-                Auto-backups download silently to your browser{"\u2019"}s default folder.
-              </p>
-              <div className="flex items-start gap-1.5 mt-1 bg-brand-100/60 rounded-md px-2 py-1.5">
-                <span className="text-[10px] leading-none mt-px">{"\u{1F4C1}"}</span>
-                <div className="text-[10px] text-brand-800 leading-relaxed">
-                  <span className="font-medium">Default download location:</span>{" "}
-                  <code className="bg-brand-100 px-1 py-0.5 rounded text-[9px] font-mono">
-                    {navigator.platform?.toLowerCase().includes("mac")
-                      ? "~/Downloads"
-                      : navigator.platform?.toLowerCase().includes("win")
-                      ? "C:\\Users\\{you}\\Downloads"
-                      : "~/Downloads"}
-                  </code>
-                  <br />
-                  <span className="text-brand-700/70">
-                    Change it in your browser{"\u2019"}s{" "}
-                    <span className="font-medium">Settings {"\u2192"} Downloads</span>
-                    {" "}or enable {"\u201C"}Ask where to save{"\u201D"} for every download.
-                  </span>
+              {native ? (
+                <p className="text-[10px] text-brand-700/80 leading-relaxed">
+                  Manual exports open Android{"\u2019"}s share sheet. Save the file outside Roamwise
+                  so uninstalling or clearing app data cannot remove it.
+                </p>
+              ) : (<>
+                <p className="text-[10px] text-brand-700/80 leading-relaxed">
+                  {"\u{1F4C2}"} Manual exports open a <span className="text-brand-800 font-medium">Save As</span> dialog so you can choose where to save.
+                  Auto-backups download silently to your browser{"\u2019"}s default folder.
+                </p>
+                <div className="flex items-start gap-1.5 mt-1 bg-brand-100/60 rounded-md px-2 py-1.5">
+                  <span className="text-[10px] leading-none mt-px">{"\u{1F4C1}"}</span>
+                  <div className="text-[10px] text-brand-800 leading-relaxed">
+                    <span className="font-medium">Default download location:</span>{" "}
+                    <code className="bg-brand-100 px-1 py-0.5 rounded text-[9px] font-mono">
+                      {navigator.platform?.toLowerCase().includes("mac")
+                        ? "~/Downloads"
+                        : navigator.platform?.toLowerCase().includes("win")
+                        ? "C:\\Users\\{you}\\Downloads"
+                        : "~/Downloads"}
+                    </code>
+                    <br />
+                    <span className="text-brand-700/70">
+                      Change it in your browser{"\u2019"}s{" "}
+                      <span className="font-medium">Settings {"\u2192"} Downloads</span>
+                      {" "}or enable {"\u201C"}Ask where to save{"\u201D"} for every download.
+                    </span>
+                  </div>
                 </div>
-              </div>
+              </>)}
             </div>
           </div>
         )}
 
         {/* Restore confirmation dialog */}
         {restorePreview && restorePreview.ok && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50" onClick={() => setRestorePreview(null)}>
-            <div className="bg-surface-1 rounded-2xl shadow-2xl w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
+          <ModalShell
+            open
+            onClose={() => setRestorePreview(null)}
+            role="alertdialog"
+            labelledBy="restore-backup-title"
+            describedBy="restore-backup-warning"
+            className="bg-surface-1 rounded-2xl shadow-2xl w-full max-w-sm max-h-[90dvh] overflow-y-auto"
+            backdropClassName="p-4 bg-black/50"
+          >
               <div className="px-5 py-4 border-b">
-                <h3 className="text-sm font-bold text-ink-1">📦 Restore Backup</h3>
+                <h3 id="restore-backup-title" className="text-sm font-bold text-ink-1">📦 Restore Backup</h3>
               </div>
               <div className="px-5 py-4 space-y-3">
                 <div className="bg-surface-2 rounded-xl p-3 space-y-1.5">
@@ -328,7 +370,7 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
                   </div>
                 </div>
                 <div className="bg-accent-50 border border-accent-200 rounded-lg px-3 py-2.5">
-                  <p className="text-[11px] text-accent-700 font-medium leading-relaxed">
+                  <p id="restore-backup-warning" className="text-[11px] text-accent-700 font-medium leading-relaxed">
                     ⚠️ All changes not backed up will be lost upon restore. This cannot be undone.
                   </p>
                 </div>
@@ -336,19 +378,18 @@ export default function SettingsModal({ open, onClose, countries, homeCountry, o
               <div className="flex gap-2 px-5 py-3 border-t">
                 <button
                   onClick={() => setRestorePreview(null)}
-                  className="flex-1 px-3 py-2 text-xs font-medium text-ink-body bg-surface-track hover:bg-line rounded-lg transition-colors"
+                  className="focus-ring min-h-[32px] min-w-[32px] flex-1 px-3 py-2 text-xs font-medium text-ink-body bg-surface-track hover:bg-line rounded-lg transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={confirmRestore}
-                  className="flex-1 px-3 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors"
+                  className="focus-ring min-h-[32px] min-w-[32px] flex-1 px-3 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors"
                 >
                   Restore Now
                 </button>
               </div>
-            </div>
-          </div>
+          </ModalShell>
         )}
           </div>
         </div>

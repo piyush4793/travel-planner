@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { createPortal } from "react-dom";
-import maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
+import { useEscapeDismiss } from "@/hooks/useEscapeDismiss";
 import CinematicOverview from "./cinematic/CinematicOverview";
 import CinematicControls from "./cinematic/CinematicControls";
 import CinematicDayPanel from "./cinematic/CinematicDayPanel";
@@ -27,6 +28,7 @@ import {
   removeTransportMarker,
   bezierPt,
   cleanJumpOptions,
+  waitForMapEvent,
   rafAnimate,
   calcBearing,
   SRC_DONE,
@@ -43,32 +45,18 @@ import { BRAND, ACCENT } from "../../core/theme/palette";
 interface Props {
   route: CinematicRoute;
   mainMapRef?: RefObject<maplibregl.Map | null>;
+  /** The on-demand map has loaded its style; until then the journey waits. */
+  mapReady?: boolean;
   onClose: () => void;
 }
 
 type Phase = "intro" | "city" | "done";
 
-export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props) {
-  const { title, plan, origin, comboCountries } = route;
-
-  // Escape closes the overlay and focus returns to the trigger on unmount
-  // (mandatory overlay a11y). Registered before any conditional return so it
-  // guards both the reduced-motion summary and the full fly-through render.
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+export default function ItineraryCinematic({ route, mainMapRef, mapReady = true, onClose }: Props) {
+  useEscapeDismiss(true, onClose);
   useEffect(() => {
     const prevFocus = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      prevFocus?.focus?.();
-    };
+    return () => prevFocus?.focus?.();
   }, []);
 
   // Reduced-motion: show static itinerary summary instead of fly-through
@@ -76,9 +64,14 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   if (prefersReducedMotion) {
-    return <CinematicOverview title={title} stops={route.stops} onClose={onClose} />;
+    return <CinematicOverview title={route.title} stops={route.stops} onClose={onClose} />;
   }
+  return <AnimatedCinematic route={route} mainMapRef={mainMapRef} mapReady={mapReady} onClose={onClose} />;
+}
 
+function AnimatedCinematic({ route, mainMapRef, mapReady = true, onClose }: Props) {
+  const { title, plan, origin, comboCountries } = route;
+  const [mapRuntime, setMapRuntime] = useState<typeof import("maplibre-gl") | null>(null);
   const pausedRef = useRef(false);
   const speedRef = useRef(1);
   const skipActiveRef = useRef(false);
@@ -109,6 +102,16 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
   const [paused, setPaused]               = useState(false);
   const [speed, setSpeed]                 = useState(1);
   const [runId, setRunId]                 = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    import("maplibre-gl").then((runtime) => {
+      if (active) setMapRuntime(runtime);
+    }).catch(() => {
+      if (active) setStatusMsg("Journey unavailable. Close and try again.");
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => { pausedRef.current = paused; }, [paused]);
   useEffect(() => { speedRef.current = speed; }, [speed]);
@@ -144,11 +147,14 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
 
   // ── Main animation effect ───────────────────────────────────────────────────
   useEffect(() => {
-    const mapRaw = mainMapRef?.current;
-    if (!mapRaw) { setStatusMsg("⚠ Switch to Map view to start the cinematic journey"); return; }
+    if (!mapRuntime) return;
+    const maplibregl = mapRuntime;
+    const mapRaw = mapReady ? mainMapRef?.current : null;
+    if (!mapRaw) { setStatusMsg("Loading map…"); return; }
     const map = mapRaw as maplibregl.Map;
 
     let cancelled = false;
+    const waits = new AbortController();
     // Origin is optional: international trips depart/return via a home arc;
     // domestic (in-country) routes pass `origin: null` and skip those arcs.
     const homeCoords = origin?.coords ?? null;
@@ -190,12 +196,13 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
       map.jumpTo(cleanJumpOptions(opts));
     };
 
-    const flyAndWait = (opts: maplibregl.FlyToOptions): Promise<void> =>
-      new Promise((res) => {
-        if (skipActiveRef.current) { jumpTo(opts); res(); return; }
-        map.once("moveend", res);
-        map.flyTo({ essential: true, ...opts, duration: (opts.duration ?? 0) / speedRef.current });
-      });
+    const flyAndWait = (opts: maplibregl.FlyToOptions): Promise<void> => {
+      if (skipActiveRef.current) { jumpTo(opts); return Promise.resolve(); }
+      const duration = (opts.duration ?? 0) / speedRef.current;
+      const done = waitForMapEvent(map, "moveend", duration + 1000, waits.signal);
+      map.flyTo({ essential: true, ...opts, duration });
+      return done;
+    };
 
     // Speed-scaled flyTo for the fire-and-forget segments (paired with a matching sleep)
     const fly = (opts: maplibregl.FlyToOptions): void => {
@@ -205,11 +212,8 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
 
     // Wait for map tiles to finish loading (caps at timeoutMs to avoid infinite hang)
     function waitForIdle(timeoutMs = 2500): Promise<void> {
-      return new Promise((res) => {
-        if (skipActiveRef.current || map.areTilesLoaded()) { res(); return; }
-        const timer = setTimeout(res, timeoutMs);
-        map.once("idle", () => { clearTimeout(timer); res(); });
-      });
+      if (skipActiveRef.current || map.areTilesLoaded()) return Promise.resolve();
+      return waitForMapEvent(map, "idle", timeoutMs, waits.signal);
     }
 
     function setRouteDone(coords: [number, number][]) {
@@ -229,7 +233,7 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
       });
     }
 
-    const EMPTY_FC: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+    const EMPTY_FC = { type: "FeatureCollection" as const, features: [] };
 
     function addMapLayers() {
       try {
@@ -273,7 +277,7 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
           map.setPaintProperty(LYR_CURRENT + "-glow2", "line-opacity", 0.3);
           map.setPaintProperty(LYR_CURRENT, "line-width", 4);
           map.setPaintProperty(LYR_CURRENT, "line-color", BRAND[300]);
-          map.setPaintProperty(LYR_CURRENT, "line-dasharray", null);
+          map.setPaintProperty(LYR_CURRENT, "line-dasharray", undefined);
           map.setPaintProperty(LYR_TRACKS, "line-opacity", 0);
           map.setPaintProperty(LYR_TRACKS_TIES, "line-opacity", 0);
         } else if (ttype === "train") {
@@ -284,7 +288,7 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
           map.setPaintProperty(LYR_CURRENT + "-glow2", "line-opacity", 0);
           map.setPaintProperty(LYR_CURRENT, "line-width", 2);
           map.setPaintProperty(LYR_CURRENT, "line-color", "#78716c");
-          map.setPaintProperty(LYR_CURRENT, "line-dasharray", null);
+          map.setPaintProperty(LYR_CURRENT, "line-dasharray", undefined);
           map.setPaintProperty(LYR_TRACKS, "line-opacity", 0.8);
           map.setPaintProperty(LYR_TRACKS_TIES, "line-opacity", 0.6);
         } else if (ttype === "drive") {
@@ -297,7 +301,7 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
           map.setPaintProperty(LYR_CURRENT + "-glow2", "line-color", ACCENT[400]);
           map.setPaintProperty(LYR_CURRENT, "line-width", 3);
           map.setPaintProperty(LYR_CURRENT, "line-color", ACCENT[500]);
-          map.setPaintProperty(LYR_CURRENT, "line-dasharray", null);
+          map.setPaintProperty(LYR_CURRENT, "line-dasharray", undefined);
           map.setPaintProperty(LYR_TRACKS, "line-opacity", 0);
           map.setPaintProperty(LYR_TRACKS_TIES, "line-opacity", 0);
         } else if (ttype === "bus") {
@@ -310,7 +314,7 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
           map.setPaintProperty(LYR_CURRENT + "-glow2", "line-color", BRAND[500]);
           map.setPaintProperty(LYR_CURRENT, "line-width", 4.5);
           map.setPaintProperty(LYR_CURRENT, "line-color", BRAND[500]);
-          map.setPaintProperty(LYR_CURRENT, "line-dasharray", null);
+          map.setPaintProperty(LYR_CURRENT, "line-dasharray", undefined);
           map.setPaintProperty(LYR_TRACKS, "line-opacity", 0);
           map.setPaintProperty(LYR_TRACKS_TIES, "line-opacity", 0);
         } else {
@@ -341,7 +345,7 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
         map.setPaintProperty(LYR_CURRENT + "-glow2", "line-color", BRAND[500]);
         map.setPaintProperty(LYR_CURRENT, "line-width", 4);
         map.setPaintProperty(LYR_CURRENT, "line-color", BRAND[300]);
-        map.setPaintProperty(LYR_CURRENT, "line-dasharray", null);
+        map.setPaintProperty(LYR_CURRENT, "line-dasharray", undefined);
         map.setPaintProperty(LYR_TRACKS, "line-opacity", 0);
         map.setPaintProperty(LYR_TRACKS_TIES, "line-opacity", 0);
       } catch { /* layers may not exist yet */ }
@@ -371,7 +375,7 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
 
       if (!map.isStyleLoaded()) {
         await Promise.race([
-          new Promise<void>((res) => { map.once("styledata", res); }),
+          new Promise<void>((res) => { map.once("styledata", () => res()); }),
           new Promise<void>((res) => setTimeout(res, 8000)),
         ]);
       }
@@ -801,6 +805,7 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
 
     return () => {
       cancelled = true;
+      waits.abort();
       allMarkers.forEach((m) => m.remove());
       removeMapLayers();
       map.dragPan.enable();
@@ -811,12 +816,12 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
       map.flyTo({ center: origCenter, zoom: origZoom, bearing: origBearing, pitch: origPitch, duration: 800, essential: true });
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runId]);
+  }, [runId, mapReady, mapRuntime]);
 
   const activeStop  = activeCityIdx >= 0 ? cityStops[activeCityIdx] : null;
   const activeDay   = activeStop?.days[activeDayIdx] ?? null;
   const cityPhotos  = (cityPhotoMap[activeStop?.name ?? ""] ?? []).filter((u) => !brokenImgs.has(u));
-  const mapAvailable = !!mainMapRef?.current;
+  const mapAvailable = mapReady && !!mainMapRef?.current;
   // Departure identity for the panel chrome — absent for domestic (no-origin) routes.
   const homeCity  = origin?.city ?? "";
   const homeLabel = origin?.label ?? "";
@@ -857,7 +862,7 @@ export default function ItineraryCinematic({ route, mainMapRef, onClose }: Props
         {!showCard && (
           <div className="absolute bottom-8 left-0 right-0 flex justify-center pointer-events-none" aria-hidden="true">
             <div className="bg-black/70 backdrop-blur-sm text-white text-sm font-semibold px-5 py-2.5 rounded-full max-w-sm text-center shadow-lg">
-              {mapAvailable ? statusMsg : "⚠ Switch to Map view to start the cinematic journey"}
+              {mapAvailable ? statusMsg : "Loading map…"}
             </div>
           </div>
         )}

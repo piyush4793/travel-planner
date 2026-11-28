@@ -70,7 +70,7 @@ function PlanRouteSummaryInner({ selection, source, stopDays, cost, costIcon, co
           <Tooltip
             variant="wrap"
             text="Your trip so far, summed across every stop. It updates as you change what you're into; fine-tune the exact days per stop in the next steps."
-            triggerClassName="focus-ring-emerald inline-flex h-4 w-4 items-center justify-center rounded-full bg-surface-3 text-[9px] font-bold text-ink-4"
+            triggerClassName="focus-ring-emerald inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-full bg-surface-3 text-[10px] font-bold text-ink-4"
           >
             <span aria-hidden="true">ⓘ</span>
           </Tooltip>

@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import { getFeatureFlags, isEnabled, isPaidTier, setFeatureFlag } from "@/core/featureFlags.ts";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { getFeatureFlags, isEnabled, isPaidTier, setFeatureFlag, resolveFeatureFlags } from "@/core/featureFlags.ts";
+import { RELEASE_FEATURES } from "@/core/release/releaseConfig";
 
 describe("featureFlags — P0", () => {
   beforeEach(() => {
@@ -93,5 +94,38 @@ describe("featureFlags — P0", () => {
       setFeatureFlag("paidFeatures", false);
       expect(isEnabled("paidFeatures")).toBe(false);
     });
+  });
+});
+
+describe("owner release bound", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("production resolution ignores stored, restored or URL-driven overrides", () => {
+    expect(resolveFeatureFlags("web", false, { tripRefinement: false, paidFeatures: false })).toEqual(RELEASE_FEATURES.web);
+    expect(resolveFeatureFlags("android", false, { pdfExport: false })).toEqual(RELEASE_FEATURES.android);
+  });
+
+  it("keeps Cinematic on for web and off for Android regardless of production overrides", () => {
+    expect(resolveFeatureFlags("web", false, { cinematic: false }).cinematic).toBe(true);
+    expect(resolveFeatureFlags("android", false, { cinematic: true }).cinematic).toBe(false);
+  });
+
+  it("dev resolution applies allow-listed overrides on top of the target's release table", () => {
+    expect(resolveFeatureFlags("android", true, { pdfExport: false, llmPlanning: true })).toEqual({ ...RELEASE_FEATURES.android, pdfExport: false });
+  });
+
+  it("a production build neither reads nor writes local overrides", async () => {
+    vi.stubEnv("DEV", false);
+    vi.resetModules();
+    localStorage.setItem("tp_features", JSON.stringify({ tripRefinement: false }));
+    const flags = await import("@/core/featureFlags.ts");
+
+    expect(flags.isEnabled("tripRefinement")).toBe(RELEASE_FEATURES.web.tripRefinement);
+    flags.setFeatureFlag("pdfExport", false);
+    expect(flags.isEnabled("pdfExport")).toBe(RELEASE_FEATURES.web.pdfExport);
+    expect(JSON.parse(localStorage.getItem("tp_features")!)).toEqual({ tripRefinement: false });
   });
 });

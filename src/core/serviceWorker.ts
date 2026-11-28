@@ -1,6 +1,8 @@
 // PWA service-worker lifecycle. Kept out of main.tsx so it is unit-testable
 // and main stays a thin entry point (Single Responsibility).
 
+import { isNativeApp } from "./platform/runtime";
+
 const SW_URL = `${import.meta.env.BASE_URL}sw.js`;
 
 /**
@@ -21,22 +23,6 @@ export async function unregisterServiceWorkers(): Promise<void> {
 }
 
 /**
- * Auto-reload the page once a newly-installed worker takes control, so a fresh
- * deploy is applied without a manual cache clear. Only armed when the page is
- * already controlled (an update), never on the very first install — that would
- * reload every first visit for no benefit. A latch prevents reload loops.
- */
-function reloadOnWorkerActivation(): void {
-  if (!navigator.serviceWorker.controller) return;
-  let reloading = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (reloading) return;
-    reloading = true;
-    window.location.reload();
-  });
-}
-
-/**
  * Registers the service worker in production only.
  *
  * In dev we must NOT register it: a cache-first worker shadows the Vite dev
@@ -44,18 +30,19 @@ function reloadOnWorkerActivation(): void {
  * any worker left over from a prior prod build so localhost is always fresh.
  */
 export function initServiceWorker(): void {
+  // The Android app ships its assets inside the APK; a worker would only cache them twice.
+  if (isNativeApp()) return;
   if (!("serviceWorker" in navigator)) return;
 
   if (import.meta.env.PROD) {
-    reloadOnWorkerActivation();
     window.addEventListener("load", () => {
       navigator.serviceWorker
         .register(SW_URL)
         .then((reg) => {
-          // Long-lived tabs won't navigate for hours; re-check for a new
-          // deploy whenever the tab regains focus so updates land promptly.
+          // Download updates in the background; the worker waits until all
+          // current tabs close, so an update never discards an open editor.
           document.addEventListener("visibilitychange", () => {
-            if (document.visibilityState === "visible") void reg.update();
+            if (document.visibilityState === "visible") void reg.update().catch(() => {});
           });
         })
         .catch(() => {

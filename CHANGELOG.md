@@ -7,6 +7,9 @@ All notable changes to Roamwise are documented here. Format follows [Keep a Chan
 ## [Unreleased]
 
 ### Added
+- **Android app foundation** - Capacitor builds with native Back handling, file sharing/export, protected backup defaults, versioned release configuration and unsigned release-bundle validation in CI.
+- **Owner-controlled release policy** - separate web/Android feature settings; Cinematic remains available on the web and is disabled in the Android app. Production ignores developer overrides.
+- **Privacy and offline safeguards** - publishable privacy notice, offline boot assets, restricted external navigation and on-demand map loading.
 - **Keyless trip refinement** - ask day/trip questions through a prefilled Google AI Mode link and manual answer import; validate request-bound JSON, preview before/after and accept without API-key setup. Oversized links visibly retain the full-prompt copy/open fallback.
 - **Four named custom versions** - preserve System Trip; switch, refine/update, rename or confirmed-delete snapshots, with local reload/offline persistence, full backup/restore and a recoverable 24-hour handoff draft.
 - **Independent refinement gate** - `tripRefinement` respects the premium master gate; a future capability seam, not a live payment system.
@@ -16,6 +19,7 @@ All notable changes to Roamwise are documented here. Format follows [Keep a Chan
 - **Navigation simplified** — 5 views → 3 (Trips home, Calendar, Discover). Map removed from nav, kept for Cinematic. List removed.
 
 ### Changed
+- **Release hardening** - verified storage writes and backup rollback, race/lifecycle cleanup, accessible responsive controls and native system-bar/keyboard inset ownership. The owner confirmed the Settings/status-bar overlap fix on a Samsung S23 Ultra; broader device QA and Play signing/submission remain release gates.
 - **Compact trip switching** - move the version picker into the existing Route order/Jump toolbar and Manage versions into the picker; bounded labels use ellipsis while keeping full names accessible. Mobile explicitly labels Route order, without redundant icon/count space.
 - **Consistent custom-trip controls** - replace the native version dropdown with the shared planner menu; mobile selection, Ask AI, preview, management and delete confirmation use branded bottom drawers, shared controls and safe-area spacing.
 - **Automatic refinement design** - document a managed Firebase/Gemini transport, structured-response validation, no traveller setup, and the trusted quota/entitlement boundary needed before paid use. No cloud integration or billing is deployed.

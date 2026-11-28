@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Roamwise only shares files it writes to cache/roamwise-shares (PDF and backup
+     exports). Any new share or capture location must be added here explicitly. -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="roamwise_shares" path="roamwise-shares/" />
+</paths>

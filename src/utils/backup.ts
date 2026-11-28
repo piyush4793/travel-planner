@@ -6,6 +6,8 @@ import type { BackupTargetPort } from "../core/ports/BackupTargetPort";
 import { getBackupTarget, defaultBackupTargetKind } from "../core/platform/selectBackupTarget";
 import { isTripVersionStore } from "../core/utils/tripVersions";
 import { featureFlagOverrides } from "../core/featureFlags";
+import { isNativeApp } from "../core/platform/runtime";
+import { downloadFile, saveFile, type FileSaveOutcome } from "../core/platform/fileExport";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -72,22 +74,60 @@ function isValidBackupValue(key: string, value: unknown): boolean {
   return validate ? validate(value) : false;
 }
 
-/** Writes only shape-valid keys to storage; returns how many were restored vs skipped. */
-function writeValidatedBackup(data: Record<string, unknown>): { restored: number; skipped: number } {
+// Real backups are a few hundred KB; reject larger picks before reading them into memory.
+export const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_CSV_FILE_BYTES = 5 * 1024 * 1024;
+const tooLarge = (file: File, max: number) => file.size > max;
+const sizeMessage = (max: number) => `File is too large (over ${Math.round(max / (1024 * 1024))} MB). Choose a Roamwise export file.`;
+
+/**
+ * Writes only shape-valid keys to storage. Each write is verified by read-back;
+ * If a write is dropped or throws, attempt to restore every touched key and
+ * report whether read-back proves the rollback completed.
+ */
+function writeValidatedBackup(data: Record<string, unknown>): { restored: number; skipped: number; failed: boolean; intact?: boolean } {
   const storage = getStorageAdapter();
+  const previous = new Map<string, string | null>();
   let restored = 0;
   let skipped = 0;
-  for (const key of BACKUP_KEYS) {
-    if (!(key in data)) continue;
-    if (isValidBackupValue(key, data[key])) {
-      storage.setItem(key, JSON.stringify(key === LS_KEYS.FEATURES ? featureFlagOverrides(data[key]) : data[key]));
-      restored++;
-    } else {
-      skipped++;
+  const rollback = () => {
+    const changed: [string, string | null][] = [];
+    for (const entry of previous) {
+      try { if (storage.getItem(entry[0]) === entry[1]) continue; } catch { /* still try to recover the known original */ }
+      changed.push(entry);
+      try { storage.removeItem(entry[0]); } catch { /* final read-back determines success */ }
     }
+    let intact = true;
+    for (const [key, raw] of changed) {
+      if (raw !== null) {
+        try { storage.setItem(key, raw); } catch { /* final read-back determines success */ }
+      }
+      try { if (storage.getItem(key) !== raw) intact = false; } catch { intact = false; }
+    }
+    return { restored: 0, skipped, failed: true, intact };
+  };
+  try {
+    for (const key of BACKUP_KEYS) {
+      if (!(key in data)) continue;
+      if (!isValidBackupValue(key, data[key])) {
+        skipped++;
+        continue;
+      }
+      const serialized = JSON.stringify(key === LS_KEYS.FEATURES ? featureFlagOverrides(data[key]) : data[key]);
+      previous.set(key, storage.getItem(key));
+      storage.setItem(key, serialized);
+      if (storage.getItem(key) !== serialized) return rollback();
+      restored++;
+    }
+  } catch {
+    return rollback();
   }
-  return { restored, skipped };
+  return { restored, skipped, failed: false };
 }
+
+const RESTORE_WRITE_FAILED = "Could not restore: storage is full or unavailable. Your existing data was kept.";
+const RESTORE_ROLLBACK_INCOMPLETE = "Could not restore: storage is full or unavailable, and some previous data could not be put back. Restore a backup again after freeing space.";
+const restoreFailure = (intact?: boolean) => (intact === false ? RESTORE_ROLLBACK_INCOMPLETE : RESTORE_WRITE_FAILED);
 
 // ─── JSON Full Backup ─────────────────────────────────────────────────────────
 
@@ -114,17 +154,24 @@ function buildBackupBlob(): Blob {
   return new Blob([buildBackupJson()], { type: "application/json" });
 }
 
-/** Manual export — opens "Save As" dialog when supported */
-export async function exportFullBackup(): Promise<void> {
+/**
+ * Manual export — Save-As/download on the web, share sheet in the Android app.
+ * Only a completed web save or download is recorded as the last backup: a
+ * cancelled picker saved nothing, and a share-sheet hand-off does not prove the
+ * file was kept.
+ */
+export async function exportFullBackup(): Promise<FileSaveOutcome> {
   const filename = `roamwise-backup-${dateStamp()}.json`;
-  await saveBlob(buildBackupBlob(), filename, "application/json");
-  saveLS(LS_KEYS.LAST_BACKUP, new Date().toISOString());
+  const outcome = await saveFile(buildBackupBlob(), filename, "application/json", "Roamwise backup");
+  if (outcome === "saved" || outcome === "downloaded") saveLS(LS_KEYS.LAST_BACKUP, new Date().toISOString());
+  return outcome;
 }
 
-/** Silent auto-backup fallback — downloads to default folder. */
-function autoExportBackup(): void {
-  downloadBlob(buildBackupBlob(), `roamwise-backup-${dateStamp()}.json`);
+/** Silent auto-backup fallback — downloads to the default folder where the shell supports it. */
+function autoExportBackup(): boolean {
+  if (!downloadFile(buildBackupBlob(), `roamwise-backup-${dateStamp()}.json`)) return false;
   saveLS(LS_KEYS.LAST_BACKUP, new Date().toISOString());
+  return true;
 }
 
 export type BackupPreview = {
@@ -141,6 +188,7 @@ export type BackupPreview = {
 };
 
 export function parseBackupFile(file: File): Promise<BackupPreview> {
+  if (tooLarge(file, MAX_BACKUP_FILE_BYTES)) return Promise.resolve({ ok: false, msg: sizeMessage(MAX_BACKUP_FILE_BYTES) });
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -192,7 +240,8 @@ export function applyBackup(backup: BackupData): { ok: boolean; msg: string } {
     return { ok: false, msg: `Unsupported backup version (${backup.version}). Please update the app.` };
   }
   try {
-    const { restored, skipped } = writeValidatedBackup(backup.data);
+    const { restored, skipped, failed, intact } = writeValidatedBackup(backup.data);
+    if (failed) return { ok: false, msg: restoreFailure(intact) };
     saveLS(LS_KEYS.LAST_BACKUP, new Date().toISOString());
     const suffix = skipped > 0 ? ` (${skipped} skipped — invalid format)` : "";
     return { ok: true, msg: `Restored ${restored} items${suffix}. Reload the page to see changes.` };
@@ -202,6 +251,7 @@ export function applyBackup(backup: BackupData): { ok: boolean; msg: string } {
 }
 
 export function importFullBackup(file: File): Promise<{ ok: boolean; msg: string }> {
+  if (tooLarge(file, MAX_BACKUP_FILE_BYTES)) return Promise.resolve({ ok: false, msg: sizeMessage(MAX_BACKUP_FILE_BYTES) });
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -217,7 +267,11 @@ export function importFullBackup(file: File): Promise<{ ok: boolean; msg: string
         }
 
         const data = parsed.data as Record<string, unknown>;
-        const { restored, skipped } = writeValidatedBackup(data);
+        const { restored, skipped, failed, intact } = writeValidatedBackup(data);
+        if (failed) {
+          resolve({ ok: false, msg: restoreFailure(intact) });
+          return;
+        }
 
         saveLS(LS_KEYS.LAST_BACKUP, new Date().toISOString());
         const suffix = skipped > 0 ? ` (${skipped} skipped — invalid format)` : "";
@@ -239,7 +293,7 @@ const CSV_COLUMNS = [
   "landmark", "stopoverNote", "notes", "cities",
 ] as const;
 
-export async function exportCountriesCSV(countries: Country[]): Promise<void> {
+export async function exportCountriesCSV(countries: Country[]): Promise<FileSaveOutcome> {
   const header = CSV_COLUMNS.join(",");
   const rows = countries.map((c) =>
     CSV_COLUMNS.map((col) => csvCell(c, col)).join(",")
@@ -247,7 +301,7 @@ export async function exportCountriesCSV(countries: Country[]): Promise<void> {
 
   const csv = [header, ...rows].join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  await saveBlob(blob, `roamwise-countries-${dateStamp()}.csv`, "text/csv");
+  return saveFile(blob, `roamwise-countries-${dateStamp()}.csv`, "text/csv", "Roamwise countries");
 }
 
 export function csvCell(country: Country, col: string): string {
@@ -269,6 +323,7 @@ export function csvEscape(s: string): string {
 }
 
 export function importCountriesCSV(file: File): Promise<{ ok: boolean; msg: string; countries?: Country[] }> {
+  if (tooLarge(file, MAX_CSV_FILE_BYTES)) return Promise.resolve({ ok: false, msg: sizeMessage(MAX_CSV_FILE_BYTES) });
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -373,7 +428,7 @@ function parseCSVRows(text: string): string[][] {
 // ─── XLSX Export (Countries) ──────────────────────────────────────────────────
 // Generates Office Open XML manually — no npm dependencies
 
-export async function exportCountriesXLSX(countries: Country[]): Promise<void> {
+export async function exportCountriesXLSX(countries: Country[]): Promise<FileSaveOutcome> {
   const sheetData = [CSV_COLUMNS as unknown as string[]];
   for (const c of countries) {
     sheetData.push(CSV_COLUMNS.map((col) => {
@@ -388,7 +443,7 @@ export async function exportCountriesXLSX(countries: Country[]): Promise<void> {
 
   const blob = buildXLSX(sheetData);
   const mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-  await saveBlob(blob, `roamwise-countries-${dateStamp()}.xlsx`, mime);
+  return saveFile(blob, `roamwise-countries-${dateStamp()}.xlsx`, mime, "Roamwise countries");
 }
 
 function buildXLSX(rows: string[][]): Blob {
@@ -536,8 +591,7 @@ export function isBackupOverdue(): boolean {
 /** Auto-backup: triggers download silently when overdue. Returns true if backup was triggered. */
 export function autoBackupIfOverdue(): boolean {
   if (!isBackupOverdue()) return false;
-  autoExportBackup();
-  return true;
+  return autoExportBackup();
 }
 
 // ─── Platform backup targets ──────────────────────────────────────────────────
@@ -553,6 +607,9 @@ export function hasAnyLocalData(): boolean {
 
 /** User-selected target kind, falling back to the platform default. */
 export function getBackupTargetKind(): BackupTargetKind {
+  // The Android app keeps silent backups in its private OPFS; there is no
+  // folder picker or download manager in the WebView.
+  if (isNativeApp()) return "opfs";
   const override = loadLS<BackupTargetKind | "">(LS_KEYS.BACKUP_TARGET, "");
   if (override === "filesystem" || override === "opfs" || override === "download") return override;
   return defaultBackupTargetKind();
@@ -589,15 +646,14 @@ export async function backupToTarget(): Promise<{ ok: boolean; location: string 
       return { ok: true, location: result.location };
     }
   }
-  autoExportBackup();
-  return { ok: true, location: "Downloads" };
+  if (autoExportBackup()) return { ok: true, location: "Downloads" };
+  return { ok: false, location: "App-private backup unavailable. Export a backup manually." };
 }
 
-/** Async auto-backup routed through the platform target. */
+/** Async auto-backup routed through the platform target. True only when a backup was written. */
 export async function autoBackupToTargetIfOverdue(): Promise<boolean> {
   if (!isBackupOverdue()) return false;
-  await backupToTarget();
-  return true;
+  return (await backupToTarget()).ok;
 }
 
 /** Read the latest backup from the active target for fresh-device restore. */
@@ -656,43 +712,6 @@ export function getNextBackupLabel(): string {
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-/** Manual save — opens native "Save As" dialog when supported, falls back to download */
-async function saveBlob(blob: Blob, filename: string, mimeType: string): Promise<void> {
-  if ("showSaveFilePicker" in window) {
-    try {
-      const ext = filename.split(".").pop() ?? "";
-      const handle = await (window as unknown as { showSaveFilePicker: (opts: unknown) => Promise<FileSystemFileHandle> })
-        .showSaveFilePicker({
-          suggestedName: filename,
-          types: [{ description: ext.toUpperCase() + " file", accept: { [mimeType]: ["." + ext] } }],
-        });
-      const writable = await handle.createWritable();
-      await writable.write(blob);
-      await writable.close();
-      return;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-    }
-  }
-  downloadBlob(blob, filename);
-}
-
-/** Silent download — used by auto-backup and mobile fallback */
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.style.display = "none";
-  document.body.appendChild(a);
-  a.click();
-  // Delay revocation so browser has time to start the download
-  setTimeout(() => {
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }, 500);
-}
 
 function dateStamp(): string {
   const d = new Date();

@@ -1,12 +1,15 @@
-import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { render, screen, waitFor, act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import App from "@/App.tsx";
 import { setHashRoute } from "@/test/testUtils.ts";
 import type { Country } from "@/core/types.ts";
 import { useBreakpoint } from "@/hooks/useBreakpoint.ts";
-import { hasAnyLocalData, canAutoImport, restoreFromTarget, isBackupOverdue } from "@/utils/backup.ts";
+import { hasAnyLocalData, canAutoImport, restoreFromTarget, isBackupOverdue, autoBackupToTargetIfOverdue } from "@/utils/backup.ts";
 import { loadPlanDraft, savePlanDraft } from "@/components/views/plan/shell/planDraft.ts";
+import { getStorageAdapter, setStorageAdapter } from "@/core/storage";
+import { LS_KEYS } from "@/core/lsKeys";
 
 const COUNTRY_NAMES = {
   JAPAN: "Japan",
@@ -58,6 +61,7 @@ const brazil: Country = {
 };
 
 let lastPlanViewProps: Record<string, unknown> | null = null;
+let lastMapViewProps: Record<string, unknown> | null = null;
 
 const recordPlannedMock = vi.fn();
 const updateNotesMock = vi.fn();
@@ -66,7 +70,10 @@ const storeReloadMock = vi.fn();
 const recentsSet = new Set<string>([japan.name, brazil.name]);
 
 vi.mock("@/components/views/MapView.tsx", () => ({
-  default: () => <div data-testid="map-view" />,
+  default: (props: Record<string, unknown>) => {
+    lastMapViewProps = props;
+    return <div data-testid="map-view" />;
+  },
 }));
 
 vi.mock("@/components/views/MyTripsView.tsx", () => ({
@@ -141,6 +148,7 @@ describe("App orchestration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     lastPlanViewProps = null;
+    lastMapViewProps = null;
   });
 
   it("defaults to the Plan view when hash is invalid and supports top-level view switching", async () => {
@@ -227,7 +235,8 @@ describe("App shell — pull-to-refresh, storage sync & mobile nav", () => {
     });
 
     expect(await screen.findByText(/changed in another tab/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/changed in another tab/i);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss sync warning" }));
     expect(screen.queryByText(/changed in another tab/i)).not.toBeInTheDocument();
   });
 
@@ -249,6 +258,82 @@ describe("App handler wiring", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     lastPlanViewProps = null;
+  });
+
+  it("does not create the hidden map until a cinematic asks for it, then keeps it", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ ...original(q), matches: !q.includes("reduced-motion") })) as typeof window.matchMedia;
+    onTestFinished(() => { window.matchMedia = original; });
+    render(<App />);
+    await screen.findByTestId("plan-view");
+    expect(screen.queryByTestId("map-view")).not.toBeInTheDocument();
+    expect(lastPlanViewProps?.mapStatus).toBe("idle");
+
+    const onCinematicChange = lastPlanViewProps?.onCinematicChange as (active: boolean) => void;
+    act(() => onCinematicChange(true));
+    expect(await screen.findByTestId("map-view")).toBeInTheDocument();
+
+    act(() => onCinematicChange(false));
+    expect(screen.getByTestId("map-view")).toBeInTheDocument();
+  });
+
+  it("never loads the map for reduced-motion travellers (they get the static summary)", async () => {
+    render(<App />);
+    await screen.findByTestId("plan-view");
+    const onCinematicChange = lastPlanViewProps?.onCinematicChange as (active: boolean) => void;
+    act(() => onCinematicChange(true));
+    expect(screen.queryByTestId("map-view")).not.toBeInTheDocument();
+  });
+
+  it("keeps a failed map latched until the cinematic closes, then permits a fresh load", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ ...original(q), matches: !q.includes("reduced-motion") })) as typeof window.matchMedia;
+    onTestFinished(() => { window.matchMedia = original; });
+    render(<App />);
+    await screen.findByTestId("plan-view");
+    const cinematic = () => lastPlanViewProps?.onCinematicChange as (active: boolean) => void;
+    act(() => cinematic()(true));
+    await screen.findByTestId("map-view");
+    act(() => (lastMapViewProps?.onMapError as () => void)());
+    expect(lastPlanViewProps?.mapStatus).toBe("failed");
+    act(() => (lastMapViewProps?.onMapReady as (map: object) => void)({}));
+    expect(lastPlanViewProps?.mapStatus).toBe("failed");
+    act(() => cinematic()(false));
+    await waitFor(() => expect(screen.queryByTestId("map-view")).not.toBeInTheDocument());
+    expect(lastPlanViewProps?.mapStatus).toBe("idle");
+    act(() => cinematic()(true));
+    await screen.findByTestId("map-view");
+    act(() => (lastMapViewProps?.onMapReady as (map: object | null) => void)({}));
+    expect(lastPlanViewProps?.mapStatus).toBe("ready");
+    act(() => (lastMapViewProps?.onMapReady as (map: object | null) => void)(null));
+    expect(lastPlanViewProps?.mapStatus).toBe("idle");
+  });
+
+  it("keeps a failed trip save visible and retries it without claiming success", async () => {
+    const storage = getStorageAdapter();
+    onTestFinished(() => setStorageAdapter(storage));
+    setStorageAdapter({
+      getItem: (key) => storage.getItem(key),
+      setItem: (key, value) => { if (key !== LS_KEYS.SAVED_TRIPS) storage.setItem(key, value); },
+      removeItem: (key) => storage.removeItem(key),
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByTestId("plan-view");
+    act(() => {
+      const save = lastPlanViewProps?.onSaveTrip as (snapshot: unknown) => boolean;
+      expect(save({
+        name: "Japan", stops: [{ country: "Japan", days: 1, cities: ["Tokyo"] }],
+        basis: "couple", totalDays: 1, costPerPerson: "₹1L",
+        savedAt: "2026-01-01T00:00:00.000Z",
+      })).toBe(false);
+    });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    setStorageAdapter(storage);
+    await user.click(screen.getByRole("button", { name: "Retry save" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(navButton(NAV_TOUR_IDS.TRIPS));
+    expect(await screen.findByTestId(TEST_IDS.TRIPS_COUNT)).toHaveTextContent("1");
   });
 
   it("wires store-backed handlers into PlanView", async () => {
@@ -275,7 +360,18 @@ describe("App handler wiring", () => {
     });
 
     expect(await screen.findByText(/changed in another tab/i)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^Dismiss$/i }));
+    await user.click(screen.getByRole("button", { name: "Dismiss sync warning" }));
+    expect(screen.queryByText(/changed in another tab/i)).not.toBeInTheDocument();
+  });
+
+  it("ignores other applications' storage events and keyless events", async () => {
+    setHashRoute("plan");
+    render(<App />);
+    await screen.findByTestId("plan-view");
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: null }));
+      window.dispatchEvent(new StorageEvent("storage", { key: "unrelated-setting", newValue: "changed" }));
+    });
     expect(screen.queryByText(/changed in another tab/i)).not.toBeInTheDocument();
   });
 });
@@ -312,6 +408,38 @@ describe("App fresh-device restore offer", () => {
     Object.defineProperty(window, "location", { configurable: true, value: realLocation });
   });
 
+  it("keeps the restore offer live across Strict Mode's effect probe without probing twice", async () => {
+    vi.mocked(hasAnyLocalData).mockReturnValueOnce(false);
+    vi.mocked(canAutoImport).mockResolvedValueOnce(true);
+    render(<StrictMode><App /></StrictMode>);
+
+    expect(await screen.findByText(/We found a saved backup/i)).toBeInTheDocument();
+    expect(canAutoImport).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs a successful startup backup once under Strict Mode and updates the reminder", async () => {
+    let finish!: (ok: boolean) => void;
+    vi.mocked(autoBackupToTargetIfOverdue).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    vi.mocked(isBackupOverdue).mockReturnValue(true);
+    onTestFinished(() => { vi.mocked(isBackupOverdue).mockReturnValue(false); });
+    render(<StrictMode><App /></StrictMode>);
+    expect(screen.getByText(/haven't backed up recently/i)).toBeInTheDocument();
+
+    await act(async () => finish(true));
+
+    expect(autoBackupToTargetIfOverdue).toHaveBeenCalledTimes(1);
+    expect(canAutoImport).not.toHaveBeenCalled();
+    expect(screen.queryByText(/haven't backed up recently/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps planning usable when the fresh-device target probe rejects", async () => {
+    vi.mocked(hasAnyLocalData).mockReturnValueOnce(false);
+    vi.mocked(canAutoImport).mockRejectedValueOnce(new DOMException("denied", "SecurityError"));
+    render(<App />);
+    expect(await screen.findByTestId("plan-view")).toBeInTheDocument();
+    expect(screen.queryByText(/We found a saved backup/i)).not.toBeInTheDocument();
+  });
+
   it("offers to restore when the device has no local data but a backup is importable, and dismisses", async () => {
     const user = userEvent.setup();
     vi.mocked(hasAnyLocalData).mockReturnValueOnce(false);
@@ -341,6 +469,21 @@ describe("App fresh-device restore offer", () => {
     expect(restoreFromTarget).toHaveBeenCalledOnce();
   });
 
+  it("does not stay busy when reading the stored backup throws", async () => {
+    const user = userEvent.setup();
+    vi.mocked(hasAnyLocalData).mockReturnValueOnce(false);
+    vi.mocked(canAutoImport).mockResolvedValueOnce(true);
+    vi.mocked(restoreFromTarget).mockRejectedValueOnce(new DOMException("denied", "SecurityError"));
+    const reload = stubLocationReload();
+
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /^restore$/i }));
+
+    await waitFor(() => expect(screen.queryByText(/We found a saved backup/i)).not.toBeInTheDocument());
+    expect(screen.queryByText(/Restoring/i)).not.toBeInTheDocument();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("keeps the offer dismissed and does not reload when restore fails", async () => {
     const user = userEvent.setup();
     vi.mocked(hasAnyLocalData).mockReturnValueOnce(false);
@@ -367,8 +510,10 @@ describe("App fresh-device restore offer", () => {
 
       const banner = await screen.findByText(/haven't backed up recently/i);
       expect(banner).toBeInTheDocument();
+      expect(banner.closest("[role=status]")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Backup Now" }).className).toContain("focus-ring");
 
-      await user.click(screen.getByRole("button", { name: "Dismiss" }));
+      await user.click(screen.getByRole("button", { name: "Dismiss backup reminder" }));
       expect(screen.queryByText(/haven't backed up recently/i)).not.toBeInTheDocument();
     } finally {
       vi.mocked(isBackupOverdue).mockReturnValue(false);

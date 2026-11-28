@@ -1,4 +1,4 @@
-import maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 import type { Country, CityEntry } from "../../../core/types";
 import type { TripPlan, DayEntry } from "../../../core/utils/tripPlans";
 import { extractCityFromLabel } from "../../../core/utils/tripPlans";
@@ -7,6 +7,25 @@ import { haversineKm } from "../../../core/utils/routeOrder";
 import { VEHICLE_SVG, TRANSPORT_COLORS, buildVehicleSvgNode } from "../../../utils/vehicleMarkers";
 import { type TransportType, detectTransport } from "../../../core/utils/transport";
 
+export function waitForMapEvent(
+  map: Pick<maplibregl.Map, "once" | "off">,
+  event: "idle" | "moveend",
+  timeoutMs: number,
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      map.off(event, finish);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    map.once(event, finish);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
 
 export type CityStop = {
   name: string;

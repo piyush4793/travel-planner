@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { appUrl } from "../core/utils/appUrl";
+import { isNativeApp } from "../core/platform/runtime";
+import { shareNativeText } from "../core/platform/nativeShare";
 
 const SHARE_BLURB =
   "Plan your trips with Roamwise — 197 countries, offline itineraries, cinematic maps & AI planning. Free, no account:";
@@ -28,7 +30,8 @@ export function useAppShare(): AppShare {
   useEffect(() => () => clearTimeout(timerRef.current), []);
 
   const url = appUrl();
-  const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const native = isNativeApp();
+  const canNativeShare = native || (typeof navigator !== "undefined" && typeof navigator.share === "function");
 
   const flagCopied = useCallback(() => {
     setCopied(true);
@@ -48,6 +51,17 @@ export function useAppShare(): AppShare {
   const share = useCallback(async () => {
     const text = `${SHARE_BLURB} ${url}`;
 
+    if (native) {
+      try {
+        await shareNativeText({ title: "Roamwise", text: SHARE_BLURB, url });
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          window.alert("Could not share. Please try again or copy the link.");
+        }
+      }
+      return;
+    }
+
     if (canNativeShare) {
       try {
         await navigator.share({ title: "Roamwise", text: SHARE_BLURB, url });
@@ -62,7 +76,7 @@ export function useAppShare(): AppShare {
     if (win) return;
 
     await copyLink();
-  }, [url, canNativeShare, copyLink]);
+  }, [url, native, canNativeShare, copyLink]);
 
   return { url, canNativeShare, share, copyLink, copied };
 }

@@ -62,7 +62,7 @@ export default function CinematicIntro({ showOrigin, homeCity, homeLabel, title,
         <p className="text-xs text-stone-400">{statusMsg}</p>
       </div>
       {!mapAvailable && (
-        <p className="text-xs text-accent-400 mt-2">⚠ Switch to Map view to start the cinematic journey</p>
+        <p className="text-xs text-accent-400 mt-2" role="status">Loading the map…</p>
       )}
     </div>
   );

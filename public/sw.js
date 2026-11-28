@@ -1,6 +1,9 @@
 // Roamwise Service Worker — cache-first for immutable hashed build assets,
 // network-first for navigations and unhashed assets (manifest, icons, data).
-const CACHE_NAME = "roamwise-v5";
+const CACHE_NAME = "roamwise-v6-__OFFLINE_BUILD_ID__";
+// Vite injects entry + first-visit UI dependency graphs, not optional lazy chunks.
+// The empty list keeps the unbuilt public worker usable by source/test servers.
+const CRITICAL_ASSETS = /* __OFFLINE_CRITICAL_ASSETS__ */ [];
 
 // Base path is derived from the worker's own URL (…/sw.js) so this file stays
 // in sync with Vite's `base` without a duplicated string literal.
@@ -14,14 +17,14 @@ const SHELL_ASSETS = [
   `${BASE}manifest.json`,
   `${BASE}icon-192.png`,
   `${BASE}icon-512.png`,
+  ...CRITICAL_ASSETS.map((asset) => `${BASE}${asset}`),
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
   );
-  // Activate immediately without waiting for old tabs to close
-  self.skipWaiting();
+  // Updates wait for existing tabs to close, preserving in-progress editors.
 });
 
 self.addEventListener("activate", (event) => {
@@ -30,7 +33,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((k) => k !== CACHE_NAME)
+          .filter((k) => k.startsWith("roamwise-") && k !== CACHE_NAME)
           .map((k) => caches.delete(k))
       )
     )
@@ -55,16 +58,18 @@ async function networkFirst(request, fallbackUrl) {
     putInCache(request, response);
     return response;
   } catch {
+    const cache = await caches.open(CACHE_NAME);
     const cached =
-      (await caches.match(request)) ||
-      (fallbackUrl ? await caches.match(fallbackUrl) : undefined);
+      (await cache.match(request)) ||
+      (fallbackUrl ? await cache.match(fallbackUrl) : undefined);
     return cached || Response.error();
   }
 }
 
 // Cache-first: serve immutable hashed assets from cache, fetch + store on miss.
 async function cacheFirst(request) {
-  const cached = await caches.match(request);
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(request);
   if (cached) return cached;
   try {
     const response = await fetch(request);

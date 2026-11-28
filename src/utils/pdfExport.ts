@@ -31,6 +31,15 @@ export function exportItineraryAsPdf(
     win.document.open();
     win.document.write(buildPrintHtml(model, true));
     win.document.close();
+    win.document.querySelector(".pdf-actions button")?.addEventListener("click", () => win.print());
+    const printWhenReady = () => {
+      const timer = win.setTimeout(() => {
+        try { win.print(); } catch { /* the manual print button remains available */ }
+      }, 600);
+      win.addEventListener("pagehide", () => win.clearTimeout(timer), { once: true });
+    };
+    if (win.document.readyState === "complete") printWhenReady();
+    else win.addEventListener("load", printWhenReady, { once: true });
     return;
   }
 
@@ -103,7 +112,9 @@ function activityHtml(act: ActivityDetail): string {
   const dash = act.name.indexOf(" — ");
   const name = dash > 0 ? act.name.slice(0, dash) : act.name;
   const desc = dash > 0 ? act.name.slice(dash + 3) : "";
-  const tag = act.priority ? `<span class="pri pri-${act.priority}">${PRI_TAG[act.priority]}</span>` : "";
+  const tag = act.priority && Object.prototype.hasOwnProperty.call(PRI_TAG, act.priority)
+    ? `<span class="pri pri-${esc(act.priority)}">${PRI_TAG[act.priority]}</span>`
+    : "";
   const right = [act.duration, act.cost].filter(Boolean).map((s) => esc(s as string)).join(" · ");
   return `<li class="act">
         <div class="act-main">
@@ -249,13 +260,8 @@ function buildPrintHtml(model: PdfModel, interactive: boolean): string {
 
   const interactiveExtras = interactive ? `
   <div class="pdf-actions">
-    <button type="button" onclick="window.print()">⬇ Save as PDF</button>
-  </div>
-  <script>
-    window.addEventListener("load", function () {
-      setTimeout(function () { try { window.print(); } catch (e) {} }, 600);
-    });
-  </script>` : "";
+    <button type="button">⬇ Save as PDF</button>
+  </div>` : "";
 
   return `<!DOCTYPE html>
 <html lang="en">

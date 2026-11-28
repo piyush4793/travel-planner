@@ -108,7 +108,7 @@ const DecisionCard = memo(function DecisionCard({ d, onToggle, onDetails }: { d:
             onClick={onDetails}
             aria-label={`${d.name} details`}
             aria-haspopup="dialog"
-            className="focus-ring-emerald pointer-events-auto relative z-10 -mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line bg-surface-1 text-brand-700 transition-colors hover:border-brand-300 hover:bg-brand-50"
+            className="focus-ring-emerald pointer-events-auto relative z-10 -mt-0.5 flex min-h-[32px] min-w-[32px] shrink-0 items-center justify-center rounded-full border border-line bg-surface-1 text-brand-700 transition-colors hover:border-brand-300 hover:bg-brand-50"
           >
             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="9" />
