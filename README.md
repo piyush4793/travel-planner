@@ -381,6 +381,8 @@ This repository checks web validation and unsigned Android builds on pull reques
 include an entry under `CHANGELOG.md`'s Unreleased section. Merging to `main`
 triggers the existing GitHub Pages deployment of `dist/`. Android signing,
 device testing and Play submission are separate from that web deployment.
+Android CI explicitly installs maintained platform tools, SDK 36 and build tools
+36 rather than relying on the SDK action's obsolete `tools` package default.
 
 ---
 

@@ -815,6 +815,9 @@ The changelog check requires an Unreleased entry. The existing Pages workflow
 deploys only the web `dist/` output on a push to `main`; native assets remain in
 `dist-native/`. Successful CI and Pages deployment do not constitute a signed
 Android release, physical-device QA or Play approval.
+Android CI overrides the SDK action's default package list with `platform-tools`
+before explicitly installing SDK/build tools 36; the retired `tools` package is
+not available from current SDK repositories.
 
 Cinematic has its own free `cinematic` release gate: enabled for web builds
 (including phone browsers), disabled for Android builds. The itinerary toolbar

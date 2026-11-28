@@ -8,6 +8,8 @@
   Android build/lint checks. A push to `main` triggers the existing Pages workflow;
   verify its deployed commit and live assets, not only an HTTP 200 response.
   Web deployment never implies Play publication or completed native-device QA.
+- Android CI must set `android-actions/setup-android`'s `packages` input explicitly
+  to `platform-tools`; its default also requests the retired `tools` package.
 - Android requires JDK 21, SDK 36 and WebView 109+. Keep the
   `https://localhost` WebView origin stable to preserve installed users' data.
 - Native code belongs behind `src/core/platform/` adapters, not direct plugin

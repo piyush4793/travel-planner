@@ -19,6 +19,7 @@ All notable changes to Roamwise are documented here. Format follows [Keep a Chan
 - **Navigation simplified** — 5 views → 3 (Trips home, Calendar, Discover). Map removed from nav, kept for Cinematic. List removed.
 
 ### Changed
+- **Android CI setup** - explicitly install maintained platform tools instead of the SDK action's retired `tools` package default.
 - **Release hardening** - verified storage writes and backup rollback, race/lifecycle cleanup, accessible responsive controls and native system-bar/keyboard inset ownership. The owner confirmed the Settings/status-bar overlap fix on a Samsung S23 Ultra; broader device QA and Play signing/submission remain release gates.
 - **Compact trip switching** - move the version picker into the existing Route order/Jump toolbar and Manage versions into the picker; bounded labels use ellipsis while keeping full names accessible. Mobile explicitly labels Route order, without redundant icon/count space.
 - **Consistent custom-trip controls** - replace the native version dropdown with the shared planner menu; mobile selection, Ask AI, preview, management and delete confirmation use branded bottom drawers, shared controls and safe-area spacing.
